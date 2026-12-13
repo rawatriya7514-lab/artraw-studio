@@ -79,6 +79,11 @@ export function loadConfig(overrides = {}) {
         baseUrl: (process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''),
         model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b',
       },
+      groq: {
+        apiKey: process.env.GROQ_API_KEY || '',
+        baseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
+        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      },
     },
   };
 
@@ -90,6 +95,7 @@ export function loadConfig(overrides = {}) {
       ...base.llm,
       ...overrideLlm,
       openrouter: { ...base.llm.openrouter, ...(overrideLlm.openrouter || {}) },
+      groq: { ...base.llm.groq, ...(overrideLlm.groq || {}) },
       nvidia: { ...base.llm.nvidia, ...(overrideLlm.nvidia || {}) },
     },
   };

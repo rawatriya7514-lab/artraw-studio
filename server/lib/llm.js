@@ -1,3 +1,19 @@
+import OpenAI from 'openai';
+
+/**
+ * Provider-agnostic LLM client built on the standard OpenAI SDK.
+ *
+ * Every supported provider (OpenRouter, Groq, NVIDIA NIM, or any other
+ * OpenAI-compatible endpoint) is the same `new OpenAI({ baseURL, apiKey })`
+ * client — switching providers is purely an `.env` change:
+ *
+ *   LLM_PROVIDER=openrouter|groq|nvidia|auto|none
+ *   OPENROUTER_API_KEY=…  GROQ_API_KEY=…  NVIDIA_API_KEY=…
+ *
+ * No provider-specific request code lives here; `chatCompletion` always goes
+ * through `client.chat.completions.create(...)` with OpenAI tool-calling
+ * schema, so any model that speaks the OpenAI API works unchanged.
+ */
 export class LlmError extends Error {
   constructor(message, { status = 502, provider = '', details = '' } = {}) {
     super(message);
@@ -8,95 +24,102 @@ export class LlmError extends Error {
   }
 }
 
+const clients = new Map();
+
+/** Returns (and caches) the OpenAI SDK client for a provider config. */
+export function createClient(provider) {
+  const key = `${provider.baseUrl}::${provider.apiKey}::${JSON.stringify(provider.headers || {})}`;
+  let client = clients.get(key);
+  if (!client) {
+    client = new OpenAI({
+      apiKey: provider.apiKey || 'not-configured',
+      baseURL: provider.baseUrl,
+      defaultHeaders: provider.headers || {},
+      timeout: provider.timeoutMs,
+      maxRetries: 0, // the producer loop owns retry/fallback policy
+    });
+    clients.set(key, client);
+  }
+  return client;
+}
+
 export function configuredProviders(config) {
   const providers = [];
-  if (config.llm.openrouter.apiKey) {
+  const llm = config.llm || {};
+  if (llm.openrouter?.apiKey) {
     providers.push({
       name: 'openrouter',
-      ...config.llm.openrouter,
+      ...llm.openrouter,
       headers: {
-        'HTTP-Referer': config.llm.openrouter.referer,
+        'HTTP-Referer': llm.openrouter.referer,
         'X-Title': 'Artraw Studio',
       },
     });
   }
-  if (config.llm.nvidia.apiKey) {
-    providers.push({ name: 'nvidia', ...config.llm.nvidia, headers: {} });
+  if (llm.groq?.apiKey) {
+    providers.push({ name: 'groq', ...llm.groq, headers: {} });
+  }
+  if (llm.nvidia?.apiKey) {
+    providers.push({ name: 'nvidia', ...llm.nvidia, headers: {} });
   }
   return providers;
 }
 
 export function providersFor(config) {
   const all = configuredProviders(config);
-  if (config.llm.provider === 'none') return [];
-  if (config.llm.provider === 'openrouter') return all.filter((item) => item.name === 'openrouter');
-  if (config.llm.provider === 'nvidia') return all.filter((item) => item.name === 'nvidia');
+  const preference = (config.llm?.provider || 'auto').toLowerCase();
+  if (preference === 'none') return [];
+  if (preference === 'openrouter') return all.filter((item) => item.name === 'openrouter');
+  if (preference === 'groq') return all.filter((item) => item.name === 'groq');
+  if (preference === 'nvidia') return all.filter((item) => item.name === 'nvidia');
   return all;
 }
 
-/** One OpenAI-compatible chat completion call with a hard timeout. */
-export async function chatCompletion(
-  provider,
-  { model, messages, tools, timeoutMs = 45000, jsonMode = false, maxTokens = 1400 },
-) {
+function toLlmError(error, provider) {
+  if (error instanceof LlmError) return error;
+  const status = error?.status || error?.statusCode || 502;
+  const timedOut = error?.name === 'AbortError' || error?.name === 'APIConnectionTimeoutError'
+    || /timed out|timeout|aborted/i.test(error?.message || '');
+  return new LlmError(
+    timedOut
+      ? `${provider.name} timed out`
+      : `${provider.name} request failed: ${error?.message || 'unknown error'}`,
+    { status: timedOut ? 504 : status, provider: provider.name, details: String(error?.message || '').slice(0, 500) },
+  );
+}
+
+/**
+ * One OpenAI-compatible chat completion via the SDK, with a hard timeout.
+ * Returns the same shape the producer loop has always consumed:
+ * `{ message, usage, model }` (message.tool_calls use OpenAI's format).
+ */
+export async function chatCompletion(provider, {
+  model, messages, tools, timeoutMs = 45000, jsonMode = false, maxTokens = 1400, temperature = 0.15,
+} = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const client = createClient({ ...provider, timeoutMs });
     const body = {
       model: model || provider.model,
       messages,
-      temperature: 0.15,
+      temperature,
       max_tokens: maxTokens,
     };
     if (tools?.length) {
       body.tools = tools;
       body.tool_choice = 'auto';
+    } else if (jsonMode) {
+      body.response_format = { type: 'json_object' };
     }
-    if (jsonMode && !tools?.length) body.response_format = { type: 'json_object' };
-
-    const response = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${provider.apiKey}`,
-        'Content-Type': 'application/json',
-        ...provider.headers,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-
-    const raw = await response.text();
-    if (!response.ok) {
-      throw new LlmError(`${provider.name} returned HTTP ${response.status}`, {
-        status: response.status,
-        provider: provider.name,
-        details: raw.slice(0, 500),
-      });
-    }
-
-    let payload;
-    try {
-      payload = JSON.parse(raw);
-    } catch {
-      throw new LlmError(`${provider.name} returned invalid JSON`, {
-        provider: provider.name,
-        details: raw.slice(0, 300),
-      });
-    }
-
-    const message = payload.choices?.[0]?.message;
+    const completion = await client.chat.completions.create(body, { signal: controller.signal });
+    const message = completion.choices?.[0]?.message;
     if (!message) {
       throw new LlmError(`${provider.name} returned no message`, { provider: provider.name });
     }
-    return { message, usage: payload.usage || null, model: payload.model || body.model };
+    return { message, usage: completion.usage || null, model: completion.model || body.model };
   } catch (error) {
-    if (error.name === 'AbortError') {
-      throw new LlmError(`${provider.name} timed out after ${Math.round(timeoutMs / 1000)}s`, {
-        status: 504,
-        provider: provider.name,
-      });
-    }
-    throw error;
+    throw toLlmError(error, provider);
   } finally {
     clearTimeout(timer);
   }

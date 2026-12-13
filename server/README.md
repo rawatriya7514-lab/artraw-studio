@@ -9,7 +9,7 @@ browser / DAW
 Express API ──► ffprobe/ffmpeg ──► PCM ──► JS DSP (BPM, key, peaks)
    │
    ├── local disk: server/data/uploads, projects, audio-meta
-   └── free LLM: OpenRouter / NVIDIA NIM ──► validated tool calls ──► patched project
+   └── free LLM: OpenRouter / Groq / NVIDIA NIM (OpenAI SDK) ──► validated tool calls ──► patched project
 ```
 
 ## Run
@@ -45,11 +45,12 @@ curl http://localhost:8787/api/health
 | `ANALYSIS_SECONDS` | `90` | Max audio window analysed (10–180) |
 | `UPLOAD_RATE_LIMIT` | `12` | Uploads per IP per minute |
 | `AGENT_RATE_LIMIT` | `20` | Agent commands per IP per minute |
-| `LLM_PROVIDER` | `auto` | `auto`, `openrouter`, `nvidia`, `none` |
+| `LLM_PROVIDER` | `auto` | `auto`, `openrouter`, `groq`, `nvidia`, `none` |
 | `OPENROUTER_API_KEY` | — | Free OpenRouter key |
 | `OPENROUTER_MODEL` | `meta/muse-ember-1.1:free` | Tool-calling free model |
 | `NVIDIA_API_KEY` | — | NVIDIA NIM key (fallback) |
 | `NVIDIA_MODEL` | `nvidia/nemotron-3.5-lightning-30b-a3b` | NIM model |
+| `GROQ_API_KEY` / `GROQ_MODEL` | — / `llama-3.3-70b-versatile` | Groq free tier (OpenAI-compatible) |
 | `LLM_TIMEOUT_MS` | `45000` | Per-provider timeout |
 
 Keys stay server-side. `GET /api/agent/providers` exposes only provider names and model ids.
@@ -191,54 +192,62 @@ In sqlite mode, `POST /api/agent/command` with a stored `projectId` also writes 
 
 `serializeProject(project, { title, userId })` (server/lib/snapshot.js) converts the frontend project into one JSON object: transport scalars as columns, loop/playhead/selections under `transport`/`playhead`, tracks with parsed `fx`, and clips with `startBeats/lengthBeats/offsetBeats` plus derived `startSeconds/durationSeconds` and `peaks`. `snapshotToProject(snapshot)` converts back to the exact store shape the DAW expects (`bufferId: null`, `hasAudio` from `fileUrl`). The same snapshot is stored in `Projects.snapshot_json`, so a project can be exported/imported without touching the row tables.
 
-## Agent
+## Agent — Autonomous AI Music Producer
 
-### `POST /api/agent/command`
+`POST /api/agent/command` (alias `POST /api/agent/produce`) runs the full producer loop:
+
+1. **Inspect** — the project is compacted (peaks/buffers stripped) and annotated with track roles (vocal/beat/bass/keys) plus any uploaded files.
+2. **Plan** — an expert-producer persona (`server/lib/producer/knowledge.js`) translates the prompt into an ordered list of tool calls. Mixing language maps to concrete values: *crisp vocals* → EQ low −2.5 / mid +2.5 / high +3.5 dB, −22 dB @ 3.5:1, plate 14%; *remove muddiness* → low −3, mid −2.5 dB (300–500 Hz lives in the mid band); *radio vocal* → low −6 / mid +4 / high −2 dB, −18 dB @ 4:1, 8% room; *slight hall reverb* → 20% wet, 3.2 s decay; *sync to beat* → tempo-lock + grid snap.
+3. **Execute** — calls run sequentially against the validated project reducer, so later steps can target tracks created by earlier ones. Unknown ids/files are skipped with warnings, never fatal.
+4. **Verify + summarise** — invariants are checked (imported clips present, tempo in range, render has tracks), then a numbers-first summary is returned with an `undo` descriptor.
+
+```bash
+# 1) upload raw stems (analyze=true gives the producer BPM + waveform peaks)
+curl -F file=@vocal.wav -F kind=vocal -F analyze=true http://localhost:8787/api/audio/upload
+curl -F file=@beat.wav  -F kind=instrumental http://localhost:8787/api/audio/upload
+
+# 2) one prompt in, mixed + synced + rendered project out
+curl -X POST http://localhost:8787/api/agent/produce \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Mix my vocals cleanly over this beat with a slight hall reverb and export",
+       "fileIds":["<vocal-upload-id>","<beat-upload-id>"],
+       "project":{ "transport":{}, "tracks":[], "clips":[] }}'
+```
+
+Producer tools (JSON Schemas; see `GET /api/agent/tools` for the live catalog + preset list):
+
+| Tool | Arguments | Semantics |
+| --- | --- | --- |
+| `import_audio_to_track` | `file_id`, `track_name?`, `track_type?` (`vocal`/`beat`/`instrumental`/`audio`/`midi`) | Imports an uploaded file onto a new or matching track, with analysed peaks/BPM |
+| `adjust_track_mix` | `track_id`, `volume_db?`, `volume?`, `pan?`, `mute?`, `solo?` | `volume_db` is a *relative* dB change using the engine gain law `(fader/76)²` (×10^(ΔdB/40)); `volume` is the absolute 0–100 fader |
+| `apply_fx_preset` | `track_id`, `preset?`, `eq_settings?`, `compressor_settings?`, `reverb_mix?`, `delay_mix?` | Presets: `clean_vocal`, `crisp_vocals`, `remove_muddiness`, `radio_vocal`, `warm`, `bright`, `punch_drums`, `hall_reverb`, `room_reverb`, `plate_reverb`, `slap_delay`, `lofi`, `sidechain_kick` |
+| `align_and_sync` | `vocal_track_id`, `beat_track_id?`, `target_bpm?` | Sets project tempo, snaps the vocal to the beat track's start, tempo-locks clip `sourceBpm` (engine rate = bpm/sourceBpm) |
+| `render_final_track` | `format` (`wav`/`mp3`/`ogg`/`flac`) | Records a render request on the project; the web client bounces it through the Audio Engine (`window.artraw.exportMix`) |
+
+Legacy DAW actions (`set_bpm`, `set_effect`, `update_track`, …) remain accepted tool names and appear in `actions` (producer steps normalise to them, e.g. `adjust_track_mix` → `update_track` with `via`).
+
+Response (additive — `reply/actions/project/warnings/source/…` unchanged):
 
 ```json
 {
-  "prompt": "Set 128 BPM, add reverb to the lead vocal and loop the first 8 bars",
-  "project": { "transport": {}, "tracks": [], "clips": [] }
+  "reply": "Lead Vocal: EQ …",
+  "summary": "Synced \"Lead Vocal\" to \"Indie Kit\" at 118 BPM …\nLead Vocal: EQ low -2 / mid +1.5 / high +2 dB; … reverb 20% wet, 3.2 s decay [clean_vocal hall_reverb].\n…",
+  "summaryLines": ["Synced …", "…"],
+  "toolCalls": [{ "tool": "align_and_sync", "args": { "vocal_track_id": "trk-lead" } }],
+  "steps": [{ "tool": "apply_fx_preset", "status": "applied", "summary": "…", "actions": [] }],
+  "renderRequest": { "format": "wav", "engine": "frontend", "status": "requested" },
+  "undo": { "available": true, "mode": "client_snapshot" },
+  "actions": [{ "type": "set_effect", "via": "apply_fx_preset", "trackId": "trk-lead", "effect": "eq", "low": -2, "mid": 1.5, "high": 2 }]
 }
 ```
 
-Use `{ "prompt": "...", "projectId": "prj-…" }` to load a saved project instead of sending the JSON.
+**Undo:** in sqlite mode (`STORAGE_DRIVER=sqlite` + stored `projectId`) the edit is written to `AgentHistory` with before/after snapshots and `undo.endpoint` points at `POST /api/db/projects/:id/agent-history/:historyId/undo`. In files mode `undo.mode` is `client_snapshot` — the client keeps its pre-edit project (the bundled sidebar does this automatically and shows an *Undo producer edit* button).
 
-Response:
+**LLM client:** one OpenAI SDK client (`server/lib/llm.js`, `new OpenAI({ baseURL, apiKey })` + `chat.completions.create`) for every provider — OpenRouter, Groq and NVIDIA NIM are swapped purely via `.env` (`LLM_PROVIDER`, `*_API_KEY`, `*_MODEL`, `*_BASE_URL`). With no key (or `LLM_PROVIDER=none`) the deterministic producer rules (`server/lib/producer/rules.js`) plan the same tools offline; the response then carries `source: "rules"`, `degraded: true`.
 
-```json
-{
-  "reply": "Done — tempo 128 BPM, reverb on, loop 0–32 beats.",
-  "actions": [
-    { "type": "set_bpm", "bpm": 128 },
-    { "type": "set_effect", "trackId": "trk-lead", "effect": "reverb", "enabled": true, "mix": 20 },
-    { "type": "set_loop", "enabled": true, "start": 0, "end": 32 }
-  ],
-  "project": { "transport": { "bpm": 128, "...": "..." }, "tracks": [], "clips": [] },
-  "warnings": [],
-  "source": "llm",
-  "provider": "openrouter",
-  "model": "meta/muse-ember-1.1:free",
-  "degraded": false,
-  "latencyMs": 5102,
-  "usage": { "prompt_tokens": 1840, "completion_tokens": 120, "total_tokens": 1960 }
-}
-```
+### `GET /api/agent/tools`
 
-The server compacts the project first (removing peaks/buffers) and sends it with 13 allowlisted tools:
-
-`set_bpm`, `set_master`, `set_loop`, `add_track`, `update_track`, `set_effect`, `auto_mix`, `add_clip`, `move_clip`, `trim_clip`, `duplicate_clip`, `delete_clip`, `noop`.
-
-Every returned call is validated: unknown track/clip ids are ignored with a warning, numbers are clamped, and only known FX parameters are accepted. The response contains the patched project, so the client can replace its store state directly.
-
-Routing:
-
-1. Try each configured provider (OpenRouter first, NVIDIA second, or the one selected by `LLM_PROVIDER`).
-2. If the model ignores tools, retry once with a strict JSON instruction.
-3. If a provider is rate-limited or errors, move to the next.
-4. If all fail (or no keys), use the deterministic rules engine and set `source: "rules"`, `degraded: true`, and a short `fallbackReason`.
-
-The rules engine understands tempo, effect on/off, auto-mix, mute/solo, volume, track-targeted commands and bar-based loops. This keeps local demos and offline development functional.
+Returns the producer tool JSON Schemas, preset catalog and frequency map.
 
 ### `GET /api/agent/providers`
 
@@ -246,6 +255,7 @@ The rules engine understands tempo, effect on/off, auto-mix, mute/solo, volume, 
 {
   "configured": [{ "name": "openrouter", "model": "meta/muse-ember-1.1:free" }],
   "providerPreference": "auto",
+  "sdk": "openai",
   "rulesFallback": true
 }
 ```
@@ -289,6 +299,7 @@ The service is intentionally single-instance and file-backed, which fits Render/
 ```bash
 npm run test:server
 npm run test:db
+npm run test:producer
 ```
 
 The API suite starts the app on an ephemeral port with a temp data dir and covers:
@@ -302,5 +313,7 @@ The API suite starts the app on an ephemeral port with a temp data dir and cover
 - agent rules fallback, saved-project loading, action validation and error cases.
 
 The DB suite (`server/test/db.test.mjs`) covers the snapshot serializer round-trip, SQLite migrations, user/project CRUD through `/api/db`, the legacy `/api/projects` routes served from sqlite tables, agent-history recording + undo, and cascade deletes.
+
+The producer suite (`server/test/producer.test.mjs`) covers the knowledge presets (crisp/mud/radio/hall/sidechain values), tool-call normalisation, the ordered rules plan for “mix my vocals cleanly over this beat with a slight hall reverb and export”, the execution loop (sync snap, dB fader law, sidechain duck), upload→import→mix→render through the API with summary + undo, and the `/api/agent/tools` catalog.
 
 No network or API key is used by the tests (`LLM_PROVIDER=none`).

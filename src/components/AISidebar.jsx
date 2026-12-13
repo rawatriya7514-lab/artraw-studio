@@ -14,6 +14,7 @@ import {
 import { useDawStore } from '../store/useDawStore';
 import { beatsPerBar, formatBarBeat, formatFileSize, formatSeconds, withAlpha } from '../lib/format';
 import { decodeAudioFile } from '../lib/peaks';
+import { runProducerCommand, undoLastProducerEdit } from '../agent/producerClient';
 
 let messageId = 0;
 const nextMessageId = () => `msg-${Date.now().toString(36)}-${(messageId += 1).toString(36)}`;
@@ -23,7 +24,7 @@ const initialMessages = [
   {
     id: nextMessageId(),
     role: 'assistant',
-    text: "Hey — I'm your AI co-producer. I can read this session, balance a vocal, tune the FX chain, or import a raw stem right onto the timeline.\n\nTry a quick action below, or attach a vocal / instrumental.",
+    text: "Hey — I'm your AI co-producer. I can read this session, balance a vocal, tune the FX chain, or import a raw stem right onto the timeline.\n\nTry a quick action below, attach a vocal / instrumental, or just type instructions like “mix my vocals cleanly over this beat with a slight hall reverb and export”.",
     tags: ['Session aware', 'On-device stem import'],
   },
 ];
@@ -83,7 +84,7 @@ function AssistantAvatar({ small = false }) {
   );
 }
 
-function Message({ message }) {
+function Message({ message, onUndo }) {
   const isUser = message.role === 'user';
   return (
     <div className={`flex gap-2 ${isUser ? 'justify-end' : 'items-start'}`}>
@@ -123,6 +124,16 @@ function Message({ message }) {
               </span>
             ))}
           </div>
+        )}
+        {!isUser && message.undoable && onUndo && (
+          <button
+            type="button"
+            onClick={() => onUndo(message)}
+            className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[9px] font-medium text-white/60 transition-colors hover:border-accent/40 hover:text-accent-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <RotateCcw size={11} />
+            Undo producer edit
+          </button>
         )}
       </div>
     </div>
@@ -259,10 +270,52 @@ export function AISidebar() {
     });
   };
 
+  const tryBackendProducer = async (prompt, timeoutMs = 15000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await runProducerCommand(prompt, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const producerMessage = (data) => {
+    const lines = data.summaryLines?.length ? data.summaryLines : [data.reply || data.summary || 'Done.'];
+    const warningText = data.warnings?.length ? `\n\n${data.warnings.join('\n')}` : '';
+    return {
+      text: `${lines.join('\n')}${warningText}${data.rendered ? '\n\nMix bounced — check your downloads.' : ''}`,
+      tags: [
+        ...new Set([...(data.toolCalls || []).map((tool) => tool.tool), data.degraded ? 'Rules engine' : 'AI producer']),
+      ].slice(0, 4),
+      undoable: Boolean(data.undo?.available),
+    };
+  };
+
+  const handleUndoMessage = (message) => {
+    if (busyRef.current) return;
+    beginTask(async () => {
+      const ok = await undoLastProducerEdit();
+      setMessages((current) => current.map((item) => (item.id === message.id ? { ...item, undoable: false } : item)));
+      pushMessage({
+        role: 'assistant',
+        text: ok ? 'Undone — your previous mix is restored.' : 'Nothing to undo right now.',
+        tags: [ok ? 'Undone' : 'No undo point'],
+      });
+    });
+  };
+
   const handleQuickAction = (action) => {
     if (busyRef.current) return;
     pushMessage({ role: 'user', text: action.prompt });
     beginTask(async () => {
+      try {
+        const data = await tryBackendProducer(action.prompt, 10000);
+        pushMessage({ role: 'assistant', ...producerMessage(data) });
+        return;
+      } catch {
+        // Backend unreachable (e.g. preview without the API): local actions below.
+      }
       await wait(560);
       const state = useDawStore.getState();
       let reply;
@@ -403,6 +456,13 @@ export function AISidebar() {
     setInput('');
     pushMessage({ role: 'user', text });
     beginTask(async () => {
+      try {
+        const data = await tryBackendProducer(text, 15000);
+        pushMessage({ role: 'assistant', ...producerMessage(data) });
+        return;
+      } catch {
+        // Backend unreachable: fall back to the local session-aware responder.
+      }
       await wait(520);
       pushMessage({ role: 'assistant', ...respondToPrompt(text) });
     });
@@ -514,7 +574,7 @@ export function AISidebar() {
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
           <div className="space-y-3" role="log" aria-live="polite" aria-label="AI conversation">
             {messages.map((message) => (
-              <Message key={message.id} message={message} />
+              <Message key={message.id} message={message} onUndo={handleUndoMessage} />
             ))}
             {typing && <TypingIndicator />}
             <div ref={scrollAnchor} />

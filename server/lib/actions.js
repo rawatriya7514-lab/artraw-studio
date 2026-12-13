@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { SIDECHAIN_PRESET, expandFxPreset } from './producer/knowledge.js';
 
 const TRACK_COLORS = ['#FF6B4A', '#FFB454', '#34D399', '#38BDF8', '#A78BFA', '#F472B6', '#FACC15', '#2DD4BF'];
 const MAX_ACTIONS = 20;
@@ -98,7 +99,7 @@ export function compactProject(project = {}) {
   return payload;
 }
 
-export function applyActions(project, rawActions = []) {
+export function applyActions(project, rawActions = [], context = {}) {
   if (!project || typeof project !== 'object' || Array.isArray(project)) {
     throw new Error('project must be an object');
   }
@@ -327,6 +328,195 @@ export function applyActions(project, rawActions = []) {
       };
       next.clips.push(copy);
       applied.push({ type: name, clipId: copy.id, sourceClipId: clip.id });
+      continue;
+    }
+
+    // ——— Autonomous Producer tools ———
+
+    if (name === 'import_audio_to_track') {
+      const fileId = text(action.file_id ?? action.fileId, 80);
+      const files = context.audioFiles || {};
+      const record = (fileId && (files instanceof Map ? files.get(fileId) : files[fileId])) || null;
+      const fileUrl = record?.path || record?.url || action.fileUrl || action.file_url || null;
+      if (!record && !fileUrl) {
+        warnings.push(`Ignored import_audio_to_track: unknown file${fileId ? ` "${fileId}"` : ''}.`);
+        continue;
+      }
+      const wantedName = text(action.track_name ?? action.trackName, 60);
+      const rawType = String(action.track_type ?? action.trackType ?? record?.kind ?? 'audio').toLowerCase();
+      const storedType = ['vocal', 'instrumental', 'beat', 'audio', 'midi'].includes(rawType) ? rawType : 'audio';
+      let track = wantedName
+        ? next.tracks.find((item) => String(item.name || '').toLowerCase() === wantedName.toLowerCase())
+        : null;
+      if (!track) {
+        track = {
+          id: newId('trk'),
+          name: wantedName || (record?.originalName || 'Imported Audio').replace(/\.[^.]+$/, '').slice(0, 60),
+          type: storedType,
+          color: TRACK_COLORS[next.tracks.length % TRACK_COLORS.length],
+          muted: false,
+          solo: false,
+          armed: storedType === 'vocal',
+          volume: 78,
+          pan: 0,
+          fx: defaultFx(),
+        };
+        next.tracks.push(track);
+      }
+      const end = next.clips
+        .filter((clip) => clip.trackId === track.id)
+        .reduce((max, clip) => Math.max(max, (Number(clip.start) || 0) + (Number(clip.length) || 0)), 0);
+      const projectBpm = Number(next.transport.bpm) || 120;
+      const durationSeconds = Number(
+        action.durationSeconds ?? record?.metadata?.duration ?? record?.duration,
+      );
+      const length = Number.isFinite(durationSeconds) && durationSeconds > 0
+        ? Math.min(8192, Math.max(0.25, Math.round(((durationSeconds * projectBpm) / 60) * 100) / 100))
+        : 16;
+      const clip = {
+        id: newId('clip'),
+        trackId: track.id,
+        name: text(action.clip_name ?? action.clipName, 60)
+          || (record?.originalName || 'Imported Clip').replace(/\.[^.]+$/, '').slice(0, 60),
+        start: Math.round(end * 100) / 100,
+        length,
+        offset: 0,
+        sourceLength: length,
+        kind: storedType === 'midi' ? 'midi' : 'audio',
+        sourceBpm: Number(record?.analysis?.bpm ?? action.sourceBpm ?? projectBpm),
+        fileUrl,
+        peaks: Array.isArray(record?.analysis?.peaks) ? record.analysis.peaks : (record?.peaks ?? null),
+        bufferId: null,
+        hasAudio: Boolean(fileUrl),
+      };
+      next.clips.push(clip);
+      next.selectedTrackId = track.id;
+      next.selectedClipId = clip.id;
+      applied.push({
+        type: name, fileId, trackId: track.id, trackName: track.name,
+        clipId: clip.id, fileUrl,
+      });
+      continue;
+    }
+
+    if (name === 'adjust_track_mix') {
+      const track = findTrack(next, action.track_id ?? action.trackId);
+      if (!track) {
+        warnings.push('Ignored adjust_track_mix: unknown track.');
+        continue;
+      }
+      const patch = {};
+      let volumeDb = num(action.volume_db ?? action.volumeDb, -24, 12);
+      const absolute = num(action.volume, 0, 100);
+      if (volumeDb !== null) {
+        // Engine gain law: gain = (fader/76)^2, so ΔdB rescales the fader by 10^(ΔdB/40).
+        const current = Number(track.volume) || 78;
+        patch.volume = Math.round(Math.min(100, Math.max(0, current * Math.pow(10, volumeDb / 40))) * 10) / 10;
+      } else if (absolute !== null) {
+        patch.volume = absolute;
+        volumeDb = null;
+      }
+      const pan = num(action.pan, -50, 50);
+      if (pan !== null) patch.pan = pan;
+      const mute = bool(action.mute ?? action.muted);
+      if (mute !== null) patch.muted = mute;
+      for (const key of ['solo', 'armed']) {
+        const value = bool(action[key]);
+        if (value !== null) patch[key] = value;
+      }
+      if (Object.keys(patch).length === 0) {
+        warnings.push('Ignored adjust_track_mix: no supported fields.');
+        continue;
+      }
+      Object.assign(track, patch);
+      applied.push({
+        type: 'update_track', via: name, trackId: track.id, ...patch,
+        ...(volumeDb !== null ? { volumeDb } : {}),
+      });
+      continue;
+    }
+
+    if (name === 'apply_fx_preset') {
+      const track = findTrack(next, action.track_id ?? action.trackId);
+      const patches = expandFxPreset(action, { bpm: next.transport.bpm || 120 });
+      if (!track || Object.keys(patches).length === 0) {
+        warnings.push('Ignored apply_fx_preset: unknown track or no FX settings.');
+        continue;
+      }
+      track.fx = track.fx || {};
+      let appliedAny = false;
+      for (const effect of EFFECTS) {
+        if (!patches[effect]) continue;
+        track.fx[effect] = { ...(track.fx[effect] || {}), ...patches[effect] };
+        const changed = {};
+        for (const key of Object.keys(EFFECT_PARAMS[effect])) {
+          if (patches[effect][key] !== undefined) changed[key] = patches[effect][key];
+        }
+        if (effect === 'delay' && patches[effect].mix !== undefined) changed.mix = patches[effect].mix;
+        applied.push({
+          type: 'set_effect', via: name, trackId: track.id, effect,
+          ...(action.preset ? { preset: String(action.preset).slice(0, 120) } : {}),
+          enabled: patches[effect].on !== false,
+          ...changed,
+        });
+        appliedAny = true;
+      }
+      if (/\bsidechain/.test(String(action.preset || ''))) {
+        next.sidechain = {
+          targetTrackId: track.id,
+          amountDb: SIDECHAIN_PRESET.target.volumeDb,
+          compressor: { ...SIDECHAIN_PRESET.target.compressor },
+        };
+      }
+      if (!appliedAny) warnings.push('Ignored apply_fx_preset: no supported effects.');
+      continue;
+    }
+
+    if (name === 'align_and_sync') {
+      const vocal = findTrack(next, action.vocal_track_id ?? action.vocalTrackId ?? action.track_id ?? action.trackId);
+      const beat = findTrack(next, action.beat_track_id ?? action.beatTrackId);
+      if (!vocal) {
+        warnings.push('Ignored align_and_sync: unknown vocal track.');
+        continue;
+      }
+      const previousBpm = Number(next.transport.bpm) || 120;
+      const beatClips = beat ? next.clips.filter((clip) => clip.trackId === beat.id) : [];
+      const beatSourceBpm = beatClips.map((clip) => Number(clip.sourceBpm)).find((v) => v >= 40 && v <= 300);
+      const targetBpm = num(action.target_bpm ?? action.targetBpm ?? action.bpm, 40, 300)
+        ?? beatSourceBpm ?? previousBpm;
+      next.transport.bpm = Math.round(targetBpm * 10) / 10;
+      const beatStart = beatClips.length
+        ? Math.round(Math.min(...beatClips.map((clip) => Number(clip.start) || 0)))
+        : 0;
+      const vocalClips = next.clips
+        .filter((clip) => clip.trackId === vocal.id)
+        .sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
+      if (vocalClips[0] && (Number(vocalClips[0].start) || 0) !== beatStart) {
+        vocalClips[0].start = beatStart;
+      }
+      for (const clip of vocalClips) {
+        // Unknown recording tempo: assume it was captured at the session tempo
+        // before the change, so the engine's bpm/sourceBpm ratio re-locks it.
+        if (!Number.isFinite(Number(clip.sourceBpm)) || Number(clip.sourceBpm) <= 0) {
+          clip.sourceBpm = previousBpm;
+        }
+      }
+      applied.push({
+        type: name, vocalTrackId: vocal.id,
+        ...(beat ? { beatTrackId: beat.id } : {}),
+        bpm: next.transport.bpm, vocalStart: beatStart, clipsSynced: vocalClips.length,
+      });
+      continue;
+    }
+
+    if (name === 'render_final_track') {
+      const requested = String(action.format || 'wav').toLowerCase();
+      const format = ['wav', 'mp3', 'ogg', 'flac'].includes(requested) ? requested : 'wav';
+      next.renderRequest = { format, engine: 'frontend', status: 'requested' };
+      if (format !== 'wav') {
+        warnings.push(`Render "${format}" is recorded on the project; the client renderer delivers a WAV master.`);
+      }
+      applied.push({ type: name, format, engine: 'frontend', status: 'requested' });
       continue;
     }
 
