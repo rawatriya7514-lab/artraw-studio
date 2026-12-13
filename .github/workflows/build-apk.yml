@@ -48,13 +48,18 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # GitHub's ubuntu runners ship a preinstalled Android SDK; use its
+      # sdkmanager directly (android-actions/setup-android@v3 fails on
+      # cmdline-tools 16 with "Failed to find package 'tools'").
       - name: Install Android 37 platform + build-tools (matches android/variables.gradle)
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
+          echo "Using sdkmanager: $SDKMANAGER (root: $SDK_ROOT)"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
 
       - name: Install npm dependencies
         run: npm ci
