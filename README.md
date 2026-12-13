@@ -1,8 +1,8 @@
-# Cadence — AI Music Studio
+# Artraw Studio — AI Music Studio
 
 A responsive, dark-mode digital audio workstation inspired by BandLab, with a real Web Audio + Tone.js playback engine. Built with React 18, Tailwind CSS, Zustand and Lucide icons — no paid UI libraries.
 
-![Cadence desktop](docs/desktop.png)
+![Artraw Studio desktop](docs/desktop.png)
 
 | Mixer + FX rack | Mobile | AI co-producer |
 | --- | --- | --- |
@@ -21,6 +21,9 @@ npm run build      # production bundle in dist/
 npm run preview    # serve the production build on :4173
 npm run qa         # Puppeteer smoke test (preview must be running)
 npm run test:server # backend API tests (WAV/MP3/OGG, CRUD, agent)
+npm run test:db     # SQLite/Prisma tests (users, snapshots, undo)
+STORAGE_DRIVER=sqlite npm run server  # optional: relational project store
+npm run db:migrate  # apply SQLite migrations (idempotent)
 ```
 
 The Vite dev server proxies `/api` and `/media` to `:8787`, so the frontend can call the backend on the same origin. Copy `.env.example` to `.env` if you want to configure AI keys or storage; the API works without any key.
@@ -71,7 +74,7 @@ Open the third drawer tab (**E**). It shows engine state, sample rate, latency, 
 ![Capturing a vocal take](docs/recording.png)
 
 ### Programmatic API
-`window.cadence` is exposed for the UI, automated tests and AI agents:
+`window.artraw` is exposed for the UI, automated tests and AI agents:
 
 | Call | Description |
 | --- | --- |
@@ -85,9 +88,9 @@ Open the third drawer tab (**E**). It shows engine state, sample rate, latency, 
 
 ```js
 // Example: load a stem, add reverb, bounce it.
-const { trackId } = await window.cadence.loadTrack(null, file, { name: 'Vox' });
-window.cadence.setTrackEffect(trackId, 'reverb', { on: true, mix: 22 });
-const mix = await window.cadence.exportMix({ bitDepth: 24, download: true });
+const { trackId } = await window.artraw.loadTrack(null, file, { name: 'Vox' });
+window.artraw.setTrackEffect(trackId, 'reverb', { on: true, mix: 22 });
+const mix = await window.artraw.exportMix({ bitDepth: 24, download: true });
 console.log(mix.duration, mix.peak);
 ```
 
@@ -134,7 +137,9 @@ curl -X POST http://localhost:8787/api/agent/command \
   -d '{"prompt":"Set 128 BPM and add reverb to the lead vocal","projectId":"prj-…"}'
 ```
 
-Storage is local under `server/data/` by default (`DATA_DIR` overrides it). Uploads are limited to 50 MB, projects to 4 MB, and upload/agent calls are rate-limited per IP. See [`server/README.md`](server/README.md) for full schemas, deployment notes and the R2/S3 migration path.
+Storage is local under `server/data/` by default (`DATA_DIR` overrides it). Uploads are limited to 50 MB, projects to 4 MB, and upload/agent calls are rate-limited per IP.
+
+**Database (optional)** — with `STORAGE_DRIVER=sqlite`, projects live in relational SQLite tables via Prisma (`Users`, `Projects`, `Tracks`, `AudioClips`, `AgentHistory`; see `prisma/schema.prisma`). The same `/api/projects` routes then read/write those tables, `/api/db` exposes users and agent history with undo, and `GET /api/db/projects/:id/snapshot` returns a full project as a single JSON snapshot. Migrations are idempotent (`npm run db:migrate`). See [`server/README.md`](server/README.md) for the schema, snapshot format, deployment notes and the Postgres/R2 migration paths.
 
 ### AI co-producer
 - Docked sidebar on desktop, overlay drawer on smaller screens.
@@ -188,7 +193,7 @@ src/
     recorder.js         getUserMedia capture, monitoring, latency
     captureWorklet.js   batched AudioWorklet input capture
     session.js          record → new track → WAV glue
-    bridge.js           Zustand ↔ engine sync + window.cadence API
+    bridge.js           Zustand ↔ engine sync + window.artraw API
     wav.js              16/24-bit WAV encoder, peaks, downloads
   lib/
     constants.js        layout, colours, snap + signature options

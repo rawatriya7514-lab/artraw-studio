@@ -26,6 +26,12 @@ const list = (value, fallback) =>
  */
 export function loadConfig(overrides = {}) {
   const dataDir = path.resolve(overrides.dataDir || process.env.DATA_DIR || path.join(serverRoot, 'data'));
+  const databasePath = path.resolve(
+    overrides.databasePath || process.env.DATABASE_PATH || path.join(dataDir, 'artraw.db'),
+  );
+  const storageDriver = String(
+    overrides.storageDriver || process.env.STORAGE_DRIVER || 'files',
+  ).toLowerCase();
 
   const base = {
     env: process.env.NODE_ENV || 'development',
@@ -35,6 +41,10 @@ export function loadConfig(overrides = {}) {
     audioMetaDir: path.join(dataDir, 'audio-meta'),
     projectsDir: path.join(dataDir, 'projects'),
     tmpDir: path.join(dataDir, 'tmp'),
+    // Relational store: 'files' (legacy JSON, default) or 'sqlite' (Prisma).
+    storageDriver: ['sqlite', 'files'].includes(storageDriver) ? storageDriver : 'files',
+    databasePath,
+    migrationsDir: overrides.migrationsDir || undefined,
     port: num(process.env.PORT, 8787),
     host: process.env.HOST || '0.0.0.0',
     publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, ''),
@@ -62,7 +72,7 @@ export function loadConfig(overrides = {}) {
         apiKey: process.env.OPENROUTER_API_KEY || '',
         baseUrl: (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, ''),
         model: process.env.OPENROUTER_MODEL || 'meta/muse-ember-1.1:free',
-        referer: process.env.PUBLIC_BASE_URL || 'https://github.com/rawatriya7514-lab/cadence-daw',
+        referer: process.env.PUBLIC_BASE_URL || 'https://github.com/rawatriya7514-lab/artraw-studio',
       },
       nvidia: {
         apiKey: process.env.NVIDIA_API_KEY || '',

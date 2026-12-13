@@ -3,6 +3,9 @@ import { runAgent } from '../lib/agent.js';
 import { badRequest } from '../lib/errors.js';
 import { providersFor } from '../lib/llm.js';
 import { getProject } from '../lib/projects.js';
+import { getProjectRecord } from '../lib/dbProjects.js';
+import { dbRowToProject } from '../lib/snapshot.js';
+import { recordAgentHistory } from '../lib/dbProjects.js';
 import { rateLimit } from '../lib/rateLimit.js';
 
 const projectSize = (project) => Buffer.byteLength(JSON.stringify(project || {}));
@@ -36,9 +39,15 @@ export function agentRouter(config) {
     }
 
     let current = project;
+    let storedProjectId = null;
     if (!current && projectId) {
-      const doc = await getProject(config, projectId);
-      current = doc.project;
+      if (config.storageDriver === 'sqlite') {
+        current = dbRowToProject(await getProjectRecord(config, projectId));
+      } else {
+        const doc = await getProject(config, projectId);
+        current = doc.project;
+      }
+      storedProjectId = projectId;
     }
     if (!current || typeof current !== 'object' || Array.isArray(current)) {
       throw badRequest('Provide the current DAW `project` JSON (or a `projectId`).');
@@ -51,6 +60,22 @@ export function agentRouter(config) {
     }
 
     const result = await runAgent({ prompt, project: current, config });
+    // In sqlite mode an edit against a stored project is logged with full
+    // before/after snapshots so it can be undone via /api/db/.../undo.
+    let historyId = null;
+    if (config.storageDriver === 'sqlite' && storedProjectId && result.actions.length > 0) {
+      try {
+        const entry = await recordAgentHistory(config, storedProjectId, {
+          prompt,
+          actions: result.actions,
+          beforeProject: current,
+          afterProject: result.project,
+        });
+        historyId = entry.id;
+      } catch {
+        historyId = null; // history is best-effort; the command already succeeded
+      }
+    }
     // `runAgent` returns the patched project; the client can apply it directly.
     res.json({
       reply: result.reply,
@@ -64,6 +89,7 @@ export function agentRouter(config) {
       ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
       ...(result.failures ? { failures: result.failures } : {}),
       latencyMs: result.latencyMs,
+      ...(historyId ? { historyId } : {}),
       ...(result.usage ? { usage: result.usage } : {}),
     });
   });

@@ -16,7 +16,7 @@ export function configuredProviders(config) {
       ...config.llm.openrouter,
       headers: {
         'HTTP-Referer': config.llm.openrouter.referer,
-        'X-Title': 'Cadence DAW',
+        'X-Title': 'Artraw Studio',
       },
     });
   }

@@ -53,7 +53,7 @@ function StatusBar() {
           <Cloud size={9} />
           {saveState}
         </span>
-        <span className="hidden lg:inline">Cadence Studio 1.0</span>
+        <span className="hidden lg:inline">Artraw Studio 1.0</span>
       </div>
     </footer>
   );

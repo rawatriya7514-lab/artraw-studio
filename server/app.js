@@ -8,6 +8,7 @@ import { configuredProviders } from './lib/llm.js';
 import { audioRouter } from './routes/audio.js';
 import { projectsRouter } from './routes/projects.js';
 import { agentRouter } from './routes/agent.js';
+import { dbRouter } from './routes/db.js';
 
 function originAllowed(origin, config) {
   if (!origin) return true; // curl, server-to-server, same-origin
@@ -51,9 +52,15 @@ export async function createApp(config) {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      service: 'cadence-api',
+      service: 'artraw-studio-api',
       uptime: Math.round(process.uptime()),
-      storage: 'local',
+      storage: config.storageDriver === 'sqlite' ? 'sqlite' : 'local',
+      database: {
+        driver: config.storageDriver,
+        engine: 'sqlite',
+        orm: 'prisma',
+        relationalApi: '/api/db',
+      },
       analysis: { engine: 'ffmpeg + js-dsp', bpm: true, key: true },
       limits: {
         uploadMb: config.maxUploadMb,
@@ -86,6 +93,7 @@ export async function createApp(config) {
   app.use('/api/audio', audioRouter(config));
   app.use('/api/projects', projectsRouter(config));
   app.use('/api/agent', agentRouter(config));
+  app.use('/api/db', dbRouter(config));
 
   app.use('/api', (_req, _res, next) => {
     next(new HttpError(404, 'NOT_FOUND', 'API route not found.'));

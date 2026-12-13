@@ -148,9 +148,9 @@ try {
   await page.screenshot({ path: path.join(SHOTS, 'qa-06-import.png') });
 
   // Audio engine: real graph, levels, mute, bounce
-  const engineInfo = await page.evaluate(() => window.cadence.snapshot());
+  const engineInfo = await page.evaluate(() => window.artraw.snapshot());
   const audio = await page.evaluate(async () => {
-    const { store, engine } = window.cadence;
+    const { store, engine } = window.artraw;
     const clip = [...store.getState().clips].reverse().find((item) => item.bufferId);
     store.getState().seek(clip.start);
     await engine.play(clip.start);
@@ -165,7 +165,7 @@ try {
     };
   });
   const muted = await page.evaluate(async ({ trackId, clipId }) => {
-    const { store, engine } = window.cadence;
+    const { store, engine } = window.artraw;
     const clip = store.getState().clips.find((item) => item.id === clipId);
     store.getState().toggleMute(trackId);
     store.getState().seek(clip.start);
@@ -177,7 +177,7 @@ try {
     return { level: levels.tracks[trackId] ?? 0 };
   }, audio);
   const mix = await page.evaluate(async () => {
-    const result = await window.cadence.exportMix({ bitDepth: 24, pitchLock: true, sampleRate: 48000 });
+    const result = await window.artraw.exportMix({ bitDepth: 24, pitchLock: true, sampleRate: 48000 });
     return {
       duration: result.duration,
       clips: result.clipsRendered,
@@ -197,9 +197,9 @@ try {
   await clickByLabel('Stop microphone recording');
   await delay(1000);
   const take = await page.evaluate(() => {
-    const state = window.cadence.store.getState();
+    const state = window.artraw.store.getState();
     const clip = state.clips.filter((item) => item.bufferId).slice(-1)[0];
-    const meta = clip ? window.cadence.engine.buffers.get(clip.bufferId) : null;
+    const meta = clip ? window.artraw.engine.buffers.get(clip.bufferId) : null;
     let peak = 0;
     if (meta?.buffer) {
       const data = meta.buffer.getChannelData(0);
@@ -211,7 +211,7 @@ try {
       size: state.lastTake?.size,
       tracks: state.tracks.length,
       clips: state.clips.filter((item) => item.bufferId).length,
-      engineBuffers: window.cadence.snapshot().buffers,
+      engineBuffers: window.artraw.snapshot().buffers,
       playing: state.transport.playing,
       recording: state.transport.recording,
       peak,

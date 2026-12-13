@@ -91,7 +91,7 @@ function Message({ message }) {
       <div className={`min-w-0 ${isUser ? 'max-w-[86%] items-end' : 'max-w-[calc(100%-36px)]'}`}>
         {!isUser && (
           <div className="mb-1 flex items-center gap-1.5 px-0.5">
-            <span className="text-[7px] font-semibold uppercase tracking-[0.14em] text-white/28">Cadence AI</span>
+            <span className="text-[7px] font-semibold uppercase tracking-[0.14em] text-white/28">Artraw AI</span>
             <span className="h-[2px] w-[2px] rounded-full bg-white/20" />
             <span className="text-[7px] text-white/22">just now</span>
           </div>

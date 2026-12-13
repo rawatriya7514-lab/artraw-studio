@@ -3,7 +3,7 @@
  * Accumulates mono input into ~85 ms chunks before messaging the main thread,
  * which keeps the recording path low-latency without flooding the event loop.
  */
-class CadenceCaptureProcessor extends AudioWorkletProcessor {
+class ArtrawCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.chunks = [];
@@ -39,4 +39,4 @@ class CadenceCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('cadence-capture', CadenceCaptureProcessor);
+registerProcessor('artraw-capture', ArtrawCaptureProcessor);

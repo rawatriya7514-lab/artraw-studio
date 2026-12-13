@@ -1,6 +1,6 @@
-# Cadence API
+# Artraw Studio API
 
-Lightweight Node 24 + Express 5 backend for the Cadence DAW. It handles audio uploads, BPM/key analysis, project persistence and AI orchestration, and runs without a database, paid API, or Python install.
+Lightweight Node 24 + Express 5 backend for Artraw Studio. It handles audio uploads, BPM/key analysis, project persistence and AI orchestration, and runs without a database, paid API, or Python install.
 
 ```
 browser / DAW
@@ -36,6 +36,8 @@ curl http://localhost:8787/api/health
 | --- | --- | --- |
 | `PORT` / `HOST` | `8787` / `0.0.0.0` | Listen address |
 | `DATA_DIR` | `server/data` | Uploads, metadata, projects, temp files |
+| `STORAGE_DRIVER` | `files` | `files` (legacy JSON projects) or `sqlite` (Prisma tables) |
+| `DATABASE_PATH` | `$DATA_DIR/artraw.db` | SQLite file used when `STORAGE_DRIVER=sqlite` |
 | `PUBLIC_BASE_URL` | request origin | Absolute base for returned media URLs |
 | `CORS_ORIGINS` | localhost:5173/4173 | Comma-separated browser origins |
 | `MAX_UPLOAD_MB` | `50` | Per-file upload cap |
@@ -140,6 +142,55 @@ curl -X POST http://localhost:8787/api/projects \
 
 Projects are individual JSON files in `DATA_DIR/projects`, written with `write → rename` and per-id serialization. No database is required. IDs are validated before touching the filesystem, names are cleaned, and payloads are capped.
 
+## Database (SQLite + Prisma)
+
+Set `STORAGE_DRIVER=sqlite` to serve the same `/api/projects` routes from relational tables instead of JSON files. The store is a single SQLite file (`DATABASE_PATH`, default `$DATA_DIR/artraw.db`) accessed through Prisma 7 with the native `node:sqlite` driver adapter — zero-cost, no database server, and it works on Termux where Prisma's glibc migrate binary cannot run.
+
+Schema (`prisma/schema.prisma`, migrations in `prisma/migrations/`):
+
+| Table | Columns |
+| --- | --- |
+| `Users` | `id`, `username` (unique), `email` (unique, nullable), `created_at` |
+| `Projects` | `id`, `user_id` → Users, `title`, `bpm` (default 120), `time_signature`, `master_volume`, `snapshot_json`, `created_at`, `updated_at` |
+| `Tracks` | `id`, `project_id` → Projects, `client_id`, `name`, `type`, `order_index`, `volume`, `pan`, `is_muted`, `is_solo`, `is_armed`, `color`, `fx_chain_json` |
+| `AudioClips` | `id`, `track_id` → Tracks, `client_id`, `name`, `file_url`, `start_time_seconds`, `offset_seconds`, `duration_seconds`, `*_beats`, `source_bpm`, `kind`, `seed`, `waveform_peaks_json` |
+| `AgentHistory` | `id`, `project_id` → Projects, `user_prompt`, `agent_actions_json`, `before_snapshot_json`, `after_snapshot_json`, `timestamp` |
+
+Notes on the mapping:
+
+- `fx_chain_json`, `waveform_peaks_json` and `agent_actions_json` are JSON strings (Prisma `String`), parsed by the serializer in `server/lib/snapshot.js`.
+- Track `type` stores the frontend value verbatim (`audio`, `midi`, plus `vocal`, `instrumental`, `beat`) so saving never loses information.
+- Clips keep **both** beat positions (source of truth for the DAW) and derived second positions required by the schema.
+- `client_id` (the frontend `trk-…`/`clip-…` ids) is unique per project/track, so the same demo project can be saved by many users.
+
+```bash
+npm run db:generate   # regenerate the Prisma client into server/generated/
+npm run db:migrate    # apply pending migrations (idempotent)
+STORAGE_DRIVER=sqlite npm run server
+```
+
+Migrations are SQL files (`prisma/migrations/<name>/migration.sql`) applied exactly once by `scripts/migrate-db.mjs` / `runMigrations()` and tracked in `_artraw_migrations`. On a standard Linux/macOS host the same files can be applied with `prisma migrate deploy`. To move to Postgres (e.g. Supabase free tier), change the datasource provider to `postgresql`, set `DATABASE_URL`, point the client at `@prisma/adapter-pg`, and re-run migrations — the models and snapshot format stay the same.
+
+### Relational API (`/api/db`)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/db/health` | Row counts + driver status (migrates a fresh file on first use) |
+| `POST` | `/api/db/migrate` | Apply pending migrations |
+| `POST` / `GET` | `/api/db/users` | Create (201; duplicate → 409) / list users |
+| `GET` | `/api/db/users/:id/projects` | Projects owned by a user |
+| `POST` / `GET` | `/api/db/projects` | Create `{ title, userId, project }` / list (`?userId=`) |
+| `GET` / `PUT` / `DELETE` | `/api/db/projects/:id` | Load / replace / delete (cascades tracks, clips, history) |
+| `GET` | `/api/db/projects/:id/snapshot` | The full project as a single JSON snapshot |
+| `POST` / `GET` | `/api/db/projects/:id/agent-history` | Record / list agent edits (with before/after snapshots) |
+| `POST` | `/api/db/projects/:id/agent-history/:historyId/undo` | Restore the before-snapshot |
+
+In sqlite mode, `POST /api/agent/command` with a stored `projectId` also writes an `AgentHistory` row (prompt, validated actions, before/after snapshots) and returns its `historyId`, so AI edits to saved projects are undoable. Project ids are `prj-<row id>` in both route families.
+
+### Snapshot (single-JSON) format
+
+`serializeProject(project, { title, userId })` (server/lib/snapshot.js) converts the frontend project into one JSON object: transport scalars as columns, loop/playhead/selections under `transport`/`playhead`, tracks with parsed `fx`, and clips with `startBeats/lengthBeats/offsetBeats` plus derived `startSeconds/durationSeconds` and `peaks`. `snapshotToProject(snapshot)` converts back to the exact store shape the DAW expects (`bufferId: null`, `hasAudio` from `fileUrl`). The same snapshot is stored in `Projects.snapshot_json`, so a project can be exported/imported without touching the row tables.
+
 ## Agent
 
 ### `POST /api/agent/command`
@@ -231,15 +282,16 @@ The service is intentionally single-instance and file-backed, which fits Render/
 - Mount a persistent volume at `DATA_DIR`; free instances often have ephemeral disks.
 - Put the API behind HTTPS and set `PUBLIC_BASE_URL`, `CORS_ORIGINS` to the real frontend origin.
 - The in-memory rate limiter is per process. For multiple replicas, move limits and project locks to Redis/Upstash.
-- To use Cloudflare R2 or S3, keep the same upload contract and swap the local `diskStorage` for an S3 client: store the object key in `storedName`, upload with `PutObject`, and redirect `/media/:key` to a presigned URL (or serve through the worker). Analysis still needs a local temp file for ffmpeg. The project store can stay file-backed or move to Postgres/KV later.
+- To use Cloudflare R2 or S3, keep the same upload contract and swap the local `diskStorage` for an S3 client: store the object key in `storedName`, upload with `PutObject`, and redirect `/media/:key` to a presigned URL (or serve through the worker). Analysis still needs a local temp file for ffmpeg. For projects, the Prisma/SQLite store (`STORAGE_DRIVER=sqlite`) can move to Postgres by swapping the datasource and adapter — see the Database section above.
 
 ## Tests
 
 ```bash
 npm run test:server
+npm run test:db
 ```
 
-The suite starts the app on an ephemeral port with a temp data dir and covers:
+The API suite starts the app on an ephemeral port with a temp data dir and covers:
 
 - health and limits;
 - extension/magic-byte rejection;
@@ -248,5 +300,7 @@ The suite starts the app on an ephemeral port with a temp data dir and covers:
 - project create/list/load/update/meta/delete;
 - invalid project payloads;
 - agent rules fallback, saved-project loading, action validation and error cases.
+
+The DB suite (`server/test/db.test.mjs`) covers the snapshot serializer round-trip, SQLite migrations, user/project CRUD through `/api/db`, the legacy `/api/projects` routes served from sqlite tables, agent-history recording + undo, and cascade deletes.
 
 No network or API key is used by the tests (`LLM_PROVIDER=none`).

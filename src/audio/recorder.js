@@ -79,7 +79,7 @@ export class MicRecorder {
 
     try {
       await ctx.audioWorklet.addModule(new URL('./captureWorklet.js', import.meta.url));
-      this.worklet = new AudioWorkletNode(ctx, 'cadence-capture', {
+      this.worklet = new AudioWorkletNode(ctx, 'artraw-capture', {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         channelCount: 1,

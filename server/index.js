@@ -31,20 +31,20 @@ const main = async () => {
     checkBinary(config.ffprobePath, ['-version']),
   ]);
   if (!ffmpeg || !ffprobe) {
-    console.warn(`[cadence] ffmpeg/ffprobe missing (${config.ffmpegPath}). Uploads work but analysis will fail.`);
+    console.warn(`[artraw] ffmpeg/ffprobe missing (${config.ffmpegPath}). Uploads work but analysis will fail.`);
   } else {
-    console.log(`[cadence] ${ffmpeg.split(' ').slice(0, 3).join(' ')}`);
+    console.log(`[artraw] ${ffmpeg.split(' ').slice(0, 3).join(' ')}`);
   }
 
   const app = await createApp(config);
   const server = app.listen(config.port, config.host, () => {
-    console.log(`[cadence] API listening on http://${config.host}:${config.port}`);
-    console.log(`[cadence] data: ${config.dataDir}`);
-    console.log(`[cadence] AI: ${config.llm.provider} (rules fallback always on)`);
+    console.log(`[artraw] API listening on http://${config.host}:${config.port}`);
+    console.log(`[artraw] data: ${config.dataDir}`);
+    console.log(`[artraw] AI: ${config.llm.provider} (rules fallback always on)`);
   });
 
   const shutdown = (signal) => {
-    console.log(`[cadence] ${signal}, closing server…`);
+    console.log(`[artraw] ${signal}, closing server…`);
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 5000).unref();
   };
@@ -53,6 +53,6 @@ const main = async () => {
 };
 
 main().catch((error) => {
-  console.error('[cadence] failed to start:', error);
+  console.error('[artraw] failed to start:', error);
   process.exit(1);
 });

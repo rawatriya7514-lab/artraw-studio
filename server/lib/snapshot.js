@@ -1,0 +1,230 @@
+/**
+ * Lossless(ish) mapping between the frontend DAW project shape
+ * (src/store/useDawStore.js — beats, `fx`, `muted/solo`, per-clip `peaks`)
+ * and the relational shape (Projects/Tracks/AudioClips rows, seconds).
+ *
+ * A "snapshot" is the single-JSON form of a whole project. It is what gets
+ * stored in Projects.snapshot_json, what AgentHistory keeps for undo, and
+ * what GET /api/db/projects/:id/snapshot returns.
+ */
+
+export const SNAPSHOT_VERSION = 1;
+export const TRACK_TYPES = ['audio', 'midi', 'vocal', 'instrumental', 'beat'];
+
+const num = (value, fallback) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const round3 = (value) => Math.round(value * 1000) / 1000;
+
+export const beatsToSeconds = (beats, bpm) => round3((num(beats, 0) * 60) / (num(bpm, 120) || 120));
+export const secondsToBeats = (seconds, bpm) => round3((num(seconds, 0) * num(bpm, 120)) / 60);
+
+/** Mirrors createFxChain() in the frontend store so partial fx round-trips. */
+export function normalizeFx(fx = {}) {
+  const src = fx && typeof fx === 'object' ? fx : {};
+  return {
+    eq: { on: true, low: 0, mid: 0, high: 0, ...(src.eq || {}) },
+    reverb: { on: false, mix: 18, decay: 2.4, ...(src.reverb || {}) },
+    delay: { on: false, time: 280, feedback: 28, ...(src.delay || {}) },
+    compressor: { on: true, threshold: -20, ratio: 3, ...(src.compressor || {}) },
+  };
+}
+
+const normalizePeaks = (peaks) =>
+  Array.isArray(peaks) && peaks.every((p) => Number.isFinite(Number(p)))
+    ? peaks.map(Number)
+    : null;
+
+/** Frontend project JSON → single JSON snapshot (plain object). */
+export function serializeProject(project, { title = 'Untitled Project', userId = null } = {}) {
+  if (!project || typeof project !== 'object' || Array.isArray(project)) {
+    throw new Error('project must be an object');
+  }
+  const t = project.transport || {};
+  const bpm = num(t.bpm, 120) || 120;
+  const tracks = (Array.isArray(project.tracks) ? project.tracks : []).map((track, i) => ({
+    clientId: String(track.id || `trk-${i + 1}`),
+    name: String(track.name || `Track ${i + 1}`).slice(0, 200),
+    type: TRACK_TYPES.includes(track.type) ? track.type : 'audio',
+    color: track.color || null,
+    orderIndex: i,
+    volume: num(track.volume, 78),
+    pan: num(track.pan, 0),
+    muted: Boolean(track.muted),
+    solo: Boolean(track.solo),
+    armed: Boolean(track.armed),
+    fx: normalizeFx(track.fx),
+  }));
+  const byClientId = new Map(tracks.map((track) => [track.clientId, track]));
+
+  const clips = (Array.isArray(project.clips) ? project.clips : [])
+    .filter((clip) => clip && byClientId.has(String(clip.trackId)))
+    .map((clip, i) => {
+      const track = byClientId.get(String(clip.trackId));
+      const startBeats = Math.max(0, num(clip.start, 0));
+      const lengthBeats = Math.max(0, num(clip.length, 0));
+      const offsetBeats = Math.max(0, num(clip.offset, 0));
+      return {
+        clientId: String(clip.id || `clip-${i + 1}`),
+        trackClientId: track.clientId,
+        name: String(clip.name || 'Clip').slice(0, 200),
+        fileUrl: clip.fileUrl || clip.url || null,
+        kind: clip.kind || (track.type === 'midi' ? 'midi' : 'audio'),
+        seed: clip.seed === undefined ? null : Number(clip.seed),
+        sourceBpm: clip.sourceBpm ? num(clip.sourceBpm, bpm) : null,
+        startBeats,
+        lengthBeats,
+        offsetBeats,
+        sourceLengthBeats: Math.max(lengthBeats, num(clip.sourceLength, lengthBeats)),
+        startSeconds: beatsToSeconds(startBeats, bpm),
+        offsetSeconds: beatsToSeconds(offsetBeats, bpm),
+        durationSeconds: beatsToSeconds(lengthBeats, bpm),
+        peaks: normalizePeaks(clip.peaks),
+      };
+    });
+
+  return {
+    version: SNAPSHOT_VERSION,
+    kind: 'artraw-project',
+    title: String(title || 'Untitled Project').slice(0, 200),
+    userId: userId === null || userId === undefined ? null : Number(userId),
+    bpm,
+    timeSignature: String(t.timeSignature || '4/4'),
+    masterVolume: num(t.master, 82),
+    transport: {
+      loop: Boolean(t.loop),
+      loopStart: num(t.loopStart, 0),
+      loopEnd: num(t.loopEnd, 16),
+    },
+    playhead: num(project.playhead, 0),
+    snap: project.snap || null,
+    zoom: project.zoom === undefined ? null : num(project.zoom, 24),
+    selectedTrackId: project.selectedTrackId || tracks[0]?.clientId || null,
+    selectedClipId: project.selectedClipId || null,
+    tracks,
+    clips,
+  };
+}
+
+/** Single JSON snapshot → frontend project JSON (store shape). */
+export function snapshotToProject(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') throw new Error('snapshot must be an object');
+  const bpm = num(snapshot.bpm, 120) || 120;
+  const tracks = (snapshot.tracks || []).map((track) => ({
+    id: track.clientId,
+    name: track.name,
+    type: track.type,
+    color: track.color || undefined,
+    volume: track.volume,
+    pan: track.pan,
+    muted: Boolean(track.muted),
+    solo: Boolean(track.solo),
+    armed: Boolean(track.armed),
+    fx: normalizeFx(track.fx),
+  }));
+  const clips = (snapshot.clips || []).map((clip) => ({
+    id: clip.clientId,
+    trackId: clip.trackClientId,
+    name: clip.name,
+    start: clip.startBeats,
+    length: clip.lengthBeats,
+    offset: clip.offsetBeats,
+    sourceLength: clip.sourceLengthBeats,
+    kind: clip.kind,
+    seed: clip.seed ?? undefined,
+    sourceBpm: clip.sourceBpm ?? undefined,
+    fileUrl: clip.fileUrl || undefined,
+    peaks: clip.peaks ?? null,
+    bufferId: null,
+    hasAudio: Boolean(clip.fileUrl),
+  }));
+  return {
+    transport: {
+      playing: false,
+      recording: false,
+      loop: Boolean(snapshot.transport?.loop),
+      loopStart: num(snapshot.transport?.loopStart, 0),
+      loopEnd: num(snapshot.transport?.loopEnd, 16),
+      bpm,
+      timeSignature: snapshot.timeSignature || '4/4',
+      master: num(snapshot.masterVolume, 82),
+    },
+    playhead: num(snapshot.playhead, 0),
+    snap: snapshot.snap || 'beat',
+    zoom: snapshot.zoom ?? 24,
+    selectedTrackId: snapshot.selectedTrackId || tracks[0]?.id || null,
+    selectedClipId: snapshot.selectedClipId || null,
+    tracks,
+    clips,
+  };
+}
+
+/** Prisma row (project + tracks + clips included) → snapshot object. */
+export function dbRowToSnapshot(row) {
+  const extras = row.snapshotJson ? safeParse(row.snapshotJson) : null;
+  const tracks = [...(row.tracks || [])]
+    .sort((a, b) => a.orderIndex - b.orderIndex)
+    .map((track) => ({
+      clientId: track.clientId,
+      name: track.name,
+      type: track.type,
+      color: track.color || null,
+      orderIndex: track.orderIndex,
+      volume: track.volume,
+      pan: track.pan,
+      muted: Boolean(track.isMuted),
+      solo: Boolean(track.isSolo),
+      armed: Boolean(track.isArmed),
+      fx: normalizeFx(safeParse(track.fxChainJson) || {}),
+    }));
+  const clips = (row.tracks || []).flatMap((track) =>
+    (track.clips || []).map((clip) => ({
+      clientId: clip.clientId,
+      trackClientId: track.clientId,
+      name: clip.name,
+      fileUrl: clip.fileUrl || null,
+      kind: clip.kind,
+      seed: clip.seed ?? null,
+      sourceBpm: clip.sourceBpm ?? null,
+      startBeats: clip.startBeats,
+      lengthBeats: clip.lengthBeats,
+      offsetBeats: clip.offsetBeats,
+      sourceLengthBeats: clip.sourceLengthBeats,
+      startSeconds: clip.startTimeSeconds,
+      offsetSeconds: clip.offsetSeconds,
+      durationSeconds: clip.durationSeconds,
+      peaks: clip.waveformPeaksJson ? normalizePeaks(safeParse(clip.waveformPeaksJson)) : null,
+    })),
+  );
+  return {
+    version: SNAPSHOT_VERSION,
+    kind: 'artraw-project',
+    title: row.title,
+    userId: row.userId,
+    bpm: row.bpm,
+    timeSignature: row.timeSignature,
+    masterVolume: row.masterVolume,
+    // Column data wins; the snapshot_json extras fill the gaps.
+    transport: extras?.transport || { loop: false, loopStart: 0, loopEnd: 16 },
+    playhead: extras?.playhead ?? 0,
+    snap: extras?.snap ?? null,
+    zoom: extras?.zoom ?? null,
+    selectedTrackId: extras?.selectedTrackId || tracks[0]?.clientId || null,
+    selectedClipId: extras?.selectedClipId || null,
+    tracks,
+    clips,
+  };
+}
+
+export const dbRowToProject = (row) => snapshotToProject(dbRowToSnapshot(row));
+
+export function safeParse(text) {
+  if (text === null || text === undefined) return null;
+  if (typeof text !== 'string') return text;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

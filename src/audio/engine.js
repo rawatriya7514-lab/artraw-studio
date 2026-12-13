@@ -1,5 +1,5 @@
 /**
- * Cadence Audio Engine
+ * Artraw Studio Audio Engine
  * --------------------
  * A low-latency Web Audio graph driven by a beat-based transport clock.
  *
@@ -33,7 +33,7 @@ async function loadTone(context) {
       return Tone;
     })
     .catch((error) => {
-      console.warn('[Cadence] Tone.js unavailable, using native sources:', error);
+      console.warn('[Artraw] Tone.js unavailable, using native sources:', error);
       return null;
     });
   return tonePromise;
@@ -47,7 +47,7 @@ const audibleIds = (tracks, soloedOnly = true) => {
   return new Set(tracks.filter((track) => !track.muted).map((track) => track.id));
 };
 
-export class CadenceAudioEngine {
+export class ArtrawAudioEngine {
   constructor() {
     this.ctx = null;
     this.tone = null;
@@ -440,7 +440,7 @@ export class CadenceAudioEngine {
         this.sources.add(entry);
         return;
       } catch (error) {
-        console.warn('[Cadence] GrainPlayer failed, falling back to resampling:', error);
+        console.warn('[Artraw] GrainPlayer failed, falling back to resampling:', error);
       }
     }
 
@@ -673,4 +673,4 @@ export class CadenceAudioEngine {
   }
 }
 
-export const audioEngine = new CadenceAudioEngine();
+export const audioEngine = new ArtrawAudioEngine();

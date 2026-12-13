@@ -2,10 +2,10 @@
  * Connects the Zustand session to the audio engine and publishes a clean
  * programmatic API for the UI, tests, and future AI agents.
  *
- *   window.cadence.loadTrack(...)
- *   window.cadence.setTrackEffect(...)
- *   window.cadence.applyAutoMix(...)
- *   window.cadence.exportMix(...)
+ *   window.artraw.loadTrack(...)
+ *   window.artraw.setTrackEffect(...)
+ *   window.artraw.applyAutoMix(...)
+ *   window.artraw.exportMix(...)
  */
 
 import { audioEngine } from './engine';
@@ -90,7 +90,7 @@ async function exportMix(options = {}) {
   const state = useDawStore.getState();
   const result = await audioEngine.exportMix(state, options);
   if (options.download) {
-    const filename = options.filename || `cadence-mix-${state.transport.bpm}bpm.wav`;
+    const filename = options.filename || `artraw-mix-${state.transport.bpm}bpm.wav`;
     downloadBlob(result.blob, filename);
   }
   return result;
@@ -163,7 +163,8 @@ export function initAudioBridge() {
     snapshot: () => audioEngine.snapshot(),
   };
 
-  window.cadence = api;
+  window.artraw = api;
+  window.cadence = api; // deprecated alias (pre-rename), kept for existing scripts/tests
   window.audioEngine = audioEngine;
 
   return () => {

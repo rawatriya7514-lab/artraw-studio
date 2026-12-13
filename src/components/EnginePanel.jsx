@@ -134,7 +134,7 @@ export function EnginePanel() {
         clips: result.clipsRendered,
         bitDepth: result.bitDepth,
       });
-      downloadBlob(result.blob, `cadence-mix-${bpm}bpm-${bitDepth}bit.wav`);
+      downloadBlob(result.blob, `artraw-mix-${bpm}bpm-${bitDepth}bit.wav`);
       useDawStore.getState().setEngineStatus(
         `Bounced ${formatSeconds(result.duration)} stereo WAV · ${formatFileSize(result.blob.size)}`,
         'ok',
@@ -367,7 +367,7 @@ export function EnginePanel() {
       )}
 
       <p className="mt-2 truncate font-mono text-[6px] uppercase tracking-[0.12em] text-white/16">
-        Programmatic API · window.cadence.loadTrack / setTrackEffect / applyAutoMix / exportMix
+        Programmatic API · window.artraw.loadTrack / setTrackEffect / applyAutoMix / exportMix
       </p>
     </div>
   );

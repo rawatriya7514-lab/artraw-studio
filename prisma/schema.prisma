@@ -1,0 +1,117 @@
+// Artraw Studio database schema — SQLite via Prisma (zero-cost, single file).
+// Switch to PostgreSQL (e.g. Supabase free tier) by changing the datasource
+// provider to "postgresql" and DATABASE_URL; models stay the same.
+//
+// NOTE (Prisma 7): connection URLs live outside the schema. The client is
+// created with a driver adapter in server/lib/db.js — see prisma.config.js
+// for the `prisma migrate` CLI URL.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../server/generated/prisma-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  username  String    @unique
+  email     String?   @unique
+  createdAt DateTime  @default(now()) @map("created_at")
+  projects  Project[]
+
+  @@map("Users")
+}
+
+model Project {
+  id             Int            @id @default(autoincrement())
+  userId         Int            @map("user_id")
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String         @default("Untitled Project")
+  bpm            Float          @default(120)
+  timeSignature  String         @default("4/4") @map("time_signature")
+  masterVolume   Float          @default(82) @map("master_volume")
+  // Single-JSON snapshot of everything that does not fit the columns above:
+  // loop region, playhead, selections, snap/zoom. Also the undo payload.
+  snapshotJson   String?        @map("snapshot_json")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  tracks         Track[]
+  agentHistory   AgentHistory[]
+
+  @@index([userId])
+  @@map("Projects")
+}
+
+model Track {
+  id            Int        @id @default(autoincrement())
+  projectId     Int        @map("project_id")
+  project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Frontend track id ("trk-lead") so a DB round-trip is lossless.
+  // Unique per project only: the same demo ids legitimately recur elsewhere.
+  clientId      String     @map("client_id")
+  name          String
+  // "vocal" | "instrumental" | "beat" (spec) plus the frontend's
+  // "audio" | "midi", stored verbatim to avoid a lossy mapping.
+  type          String     @default("audio")
+  orderIndex    Int        @default(0) @map("order_index")
+  volume        Float      @default(78)
+  pan           Float      @default(0)
+  isMuted       Boolean    @default(false) @map("is_muted")
+  isSolo        Boolean    @default(false) @map("is_solo")
+  isArmed       Boolean    @default(false) @map("is_armed")
+  color         String?
+  // JSON string: { eq, compressor, reverb, delay } — the frontend fx chain.
+  fxChainJson   String     @default("{}") @map("fx_chain_json")
+  clips         AudioClip[]
+
+  @@unique([projectId, clientId])
+  @@index([projectId, orderIndex])
+  @@map("Tracks")
+}
+
+model AudioClip {
+  id               Int      @id @default(autoincrement())
+  trackId          Int      @map("track_id")
+  track            Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  clientId         String     @map("client_id")
+  name             String   @default("Clip")
+  fileUrl          String?  @map("file_url")
+  // Spec columns are seconds-based; the frontend is beat-based, so both are
+  // kept (seconds are derived from beats at save time with the project BPM).
+  startTimeSeconds Float    @default(0) @map("start_time_seconds")
+  offsetSeconds    Float    @default(0) @map("offset_seconds")
+  durationSeconds  Float    @default(0) @map("duration_seconds")
+  startBeats       Float    @default(0) @map("start_beats")
+  lengthBeats      Float    @default(0) @map("length_beats")
+  offsetBeats      Float    @default(0) @map("offset_beats")
+  sourceLengthBeats Float   @default(0) @map("source_length_beats")
+  sourceBpm        Float?   @map("source_bpm")
+  kind             String   @default("audio")
+  seed             Int?
+  // JSON array of waveform peaks, or null for MIDI/synthetic clips.
+  waveformPeaksJson String? @map("waveform_peaks_json")
+
+  @@unique([trackId, clientId])
+  @@index([trackId, startTimeSeconds])
+  @@map("AudioClips")
+}
+
+model AgentHistory {
+  id                Int      @id @default(autoincrement())
+  projectId         Int      @map("project_id")
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userPrompt        String   @map("user_prompt")
+  // JSON string of the validated actions the agent applied.
+  agentActionsJson  String   @default("[]") @map("agent_actions_json")
+  // Full project snapshots before/after the edit — this is what makes
+  // "undo the last AI edit" a simple restore instead of an inverse patch.
+  beforeSnapshotJson String? @map("before_snapshot_json")
+  afterSnapshotJson  String? @map("after_snapshot_json")
+  timestamp         DateTime @default(now())
+
+  @@index([projectId, timestamp])
+  @@map("AgentHistory")
+}

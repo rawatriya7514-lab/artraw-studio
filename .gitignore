@@ -10,3 +10,10 @@ server/data/audio-meta/
 server/data/projects/
 server/data/tmp/
 server/test/tone.wav
+# SQLite database + generated Prisma client (regenerate with npm run db:generate)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+server/generated/
+server/data/artraw.db*

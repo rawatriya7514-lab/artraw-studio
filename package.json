@@ -1,9 +1,9 @@
 {
-  "name": "cadence-daw",
+  "name": "artraw-studio",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Cadence — a responsive, dark-mode AI music studio frontend inspired by BandLab",
+  "description": "Artraw Studio — a responsive, dark-mode AI music studio frontend inspired by BandLab",
   "scripts": {
     "dev": "node ./node_modules/vite/bin/vite.js --host 0.0.0.0",
     "build": "node ./node_modules/vite/bin/vite.js build",
@@ -11,13 +11,19 @@
     "server": "node server/index.js",
     "server:dev": "node --watch server/index.js",
     "test:server": "node --test server/test/api.test.mjs",
+    "test:db": "node --test server/test/db.test.mjs",
+    "db:generate": "node scripts/prisma-generate.mjs",
+    "postinstall": "node scripts/prisma-generate.mjs",
+    "db:migrate": "node scripts/migrate-db.mjs",
     "qa": "node scripts/qa.mjs"
   },
   "dependencies": {
+    "@prisma/client": "^7.10.1",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "lucide-react": "^0.468.0",
     "multer": "^2.5.0",
+    "prisma-adapter-node-sqlite": "^0.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tone": "^15.1.22",
@@ -27,6 +33,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",
+    "prisma": "^7.10.1",
     "puppeteer-core": "^23.11.1",
     "tailwindcss": "^3.4.17",
     "vite": "^5.4.11"

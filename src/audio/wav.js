@@ -67,7 +67,7 @@ export function wavBlob(buffer, bitDepth = 24) {
 }
 
 /** Triggers a browser download without leaving the page. */
-export function downloadBlob(blob, filename = 'cadence-mix.wav') {
+export function downloadBlob(blob, filename = 'artraw-mix.wav') {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -78,7 +78,7 @@ export function downloadBlob(blob, filename = 'cadence-mix.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export function downloadAudioBuffer(buffer, filename = 'cadence-mix.wav', bitDepth = 24) {
+export function downloadAudioBuffer(buffer, filename = 'artraw-mix.wav', bitDepth = 24) {
   downloadBlob(wavBlob(buffer, bitDepth), filename);
 }
 

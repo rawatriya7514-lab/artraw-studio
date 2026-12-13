@@ -27,7 +27,7 @@ function Brand() {
       </div>
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="text-[15px] font-bold leading-none tracking-tight text-white">Cadence</span>
+          <span className="text-[15px] font-bold leading-none tracking-tight text-white">Artraw</span>
           <span className="hidden rounded-[4px] bg-white/[0.06] px-1 py-[2px] text-[7px] font-semibold tracking-[0.2em] text-white/40 sm:inline">
             STUDIO
           </span>

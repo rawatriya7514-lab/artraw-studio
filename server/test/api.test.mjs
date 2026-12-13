@@ -78,7 +78,7 @@ const sampleProject = () => ({
 });
 
 before(async () => {
-  dir = await fs.mkdtemp(path.join(tmpRoot, 'cadence-api-test-'));
+  dir = await fs.mkdtemp(path.join(tmpRoot, 'artraw-api-test-'));
   wav = path.join(dir, 'arpeggio.wav');
   mp3 = path.join(dir, 'arpeggio.mp3');
   ogg = path.join(dir, 'arpeggio.ogg');
