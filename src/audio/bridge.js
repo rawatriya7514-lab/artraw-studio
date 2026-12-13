@@ -111,6 +111,9 @@ export function initAudioBridge() {
       end: state.transport.loopEnd,
     });
     audioEngine.setMaster(state.transport.master);
+    audioEngine.setMasterMono(state.transport.masterMono);
+    audioEngine.setMasterDim(state.transport.masterDim);
+    audioEngine.setLimiterOn(state.transport.limiterOn);
     audioEngine.setPitchLock(state.pitchLock);
 
     if (state.tracks !== lastTracks) {
@@ -155,6 +158,9 @@ export function initAudioBridge() {
       useDawStore.getState().seek(beat);
     },
     setMaster: (value) => useDawStore.getState().setMaster(value),
+    setMasterMono: (value) => useDawStore.getState().setMasterMono(value),
+    setMasterDim: (value) => useDawStore.getState().setMasterDim(value),
+    setLimiterOn: (value) => useDawStore.getState().setLimiterOn(value),
     setBpm: (value) => useDawStore.getState().setBpm(value),
     setPitchLock: (value) => useDawStore.getState().setPitchLock(value),
     startRecording: startMicRecording,

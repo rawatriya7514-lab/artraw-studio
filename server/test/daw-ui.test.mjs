@@ -77,3 +77,41 @@ test('store: sequencer, piano notes, templates and undo/redo are wired', () => {
   assert.match(store, /state\.seqPattern/);
   assert.match(store, /state\.projectName/);
 });
+
+test('complete mixer: console strips, insert slots, sends, stereo meters, master modes, automation', () => {
+  const mixer = read('src/components/Mixer.jsx');
+  for (const marker of [
+    'StereoMeter', 'INSERT_SLOTS', 'setPreGain', 'togglePhase', 'setWidth',
+    'setSend', 'toggleAutomation', 'recordAutomationPoint',
+    'Mute All', 'Unmute All', 'Clear Solo', 'Center Pan', 'Unity 0 dB', 'Reset Mix',
+    'Auto-Mix Vocals', 'MONO', 'DIM', 'LIM',
+  ]) {
+    assert.match(mixer, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), marker);
+  }
+
+  const store = read('src/store/useDawStore.js');
+  for (const action of [
+    'setPreGain', 'togglePhase', 'setWidth', 'setSend',
+    'toggleAutomation', 'recordAutomationPoint', 'clearAutomation',
+    'muteAllTracks', 'unmuteAllTracks', 'clearAllSolos', 'centerAllPans', 'unityMix', 'resetMixer',
+    'setMasterMono', 'setMasterDim', 'setLimiterOn',
+  ]) {
+    assert.match(store, new RegExp(`${action}:`), action);
+  }
+  // Console defaults keep legacy projects sounding identical.
+  assert.match(store, /preGainDb: 0/);
+  assert.match(store, /width: 100/);
+  assert.match(store, /phaseInvert: false/);
+
+  const fx = read('src/audio/fx.js');
+  assert.match(fx, /dbToGain/);
+  assert.match(fx, /getMeters/);
+  assert.match(fx, /setAutomationGain/);
+
+  const engine = read('src/audio/engine.js');
+  assert.match(engine, /createMasterPost/);
+  assert.match(engine, /automationValueAt/);
+  assert.match(engine, /masterMeter/);
+  // Legacy numeric level contract (QA scripts + TopBar) must survive.
+  assert.match(engine, /levels\[id\] = chain\.getLevel\(\)/);
+});

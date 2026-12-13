@@ -71,9 +71,17 @@ function makeRamp(param, value, context, time = 0.02) {
  * Builds one complete track chain.
  * @returns {object} chain handle with setFx/setMix/level/dispose helpers
  */
-export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = false } = {}) {
+export const dbToGain = (db) => Math.pow(10, clamp(Number(db) || 0, -24, 24) / 20);
+
+export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = false, preGainDb = 0, phaseInvert = false, width = 100 } = {}) {
   const input = context.createGain();
   input.gain.value = 1;
+
+  // Input trim (pre-gain) + phase invert, before the EQ — like a real console input stage.
+  const preGain = context.createGain();
+  const phase = context.createGain();
+  input.connect(preGain);
+  preGain.connect(phase);
 
   const eqLow = context.createBiquadFilter();
   eqLow.type = 'lowshelf';
@@ -123,6 +131,14 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
   delayPanL.pan.value = -0.8;
   delayPanR.pan.value = 0.8;
 
+  // Stereo width (mid/side): L'/R' blends of L/R, 100% = untouched stereo.
+  const widthSplitter = context.createChannelSplitter(2);
+  const widthMerger = context.createChannelMerger(2);
+  const widthLL = context.createGain();
+  const widthLR = context.createGain();
+  const widthRL = context.createGain();
+  const widthRR = context.createGain();
+
   const panner = context.createStereoPanner();
   const fader = context.createGain();
   const audible = context.createGain();
@@ -130,7 +146,16 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
   analyser.fftSize = 512;
   analyser.smoothingTimeConstant = 0.55;
 
-  input.connect(eqLow);
+  // True-stereo metering taps (post-fader, post-pan).
+  const meterSplitter = context.createChannelSplitter(2);
+  const analyserL = context.createAnalyser();
+  const analyserR = context.createAnalyser();
+  analyserL.fftSize = 512;
+  analyserR.fftSize = 512;
+  analyserL.smoothingTimeConstant = 0.45;
+  analyserR.smoothingTimeConstant = 0.45;
+
+  phase.connect(eqLow);
   eqLow.connect(eqMid);
   eqMid.connect(eqHigh);
   eqHigh.connect(compressor);
@@ -155,10 +180,22 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
   delayR.connect(feedbackR);
   feedbackR.connect(delayL);
 
-  mix.connect(panner);
+  mix.connect(widthSplitter);
+  widthSplitter.connect(widthLL, 0);
+  widthSplitter.connect(widthLR, 0);
+  widthSplitter.connect(widthRL, 1);
+  widthSplitter.connect(widthRR, 1);
+  widthLL.connect(widthMerger, 0, 0);
+  widthLR.connect(widthMerger, 0, 1);
+  widthRL.connect(widthMerger, 0, 1);
+  widthRR.connect(widthMerger, 0, 0);
+  widthMerger.connect(panner);
   panner.connect(fader);
   fader.connect(audible);
   audible.connect(analyser);
+  audible.connect(meterSplitter);
+  meterSplitter.connect(analyserL, 0);
+  meterSplitter.connect(analyserR, 1);
 
   const chain = {
     input,
@@ -179,19 +216,49 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
       panner,
       fader,
       audible,
+      preGain,
+      phase,
+      widthLL,
+      widthLR,
+      widthRL,
+      widthRR,
     },
     impulseDecay: null,
     fxState: null,
     sample: new Float32Array(analyser.fftSize),
+    sampleL: new Float32Array(analyserL.fftSize),
+    sampleR: new Float32Array(analyserR.fftSize),
   };
 
-  const setMix = ({ volume: nextVolume = volume, pan: nextPan = pan, muted: nextMuted = muted } = {}) => {
+  const setMix = ({
+    volume: nextVolume = volume,
+    pan: nextPan = pan,
+    muted: nextMuted = muted,
+    preGainDb: nextPreGainDb = preGainDb,
+    phaseInvert: nextPhaseInvert = phaseInvert,
+    width: nextWidth = width,
+  } = {}) => {
     volume = nextVolume;
     pan = nextPan;
     muted = nextMuted;
+    preGainDb = nextPreGainDb;
+    phaseInvert = nextPhaseInvert;
+    width = nextWidth;
     makeRamp(fader.gain, faderToGain(volume), context, 0.03);
     makeRamp(panner.pan, panToStereo(pan), context, 0.03);
     makeRamp(audible.gain, muted ? 0 : 1, context, 0.02);
+    makeRamp(preGain.gain, dbToGain(preGainDb), context, 0.03);
+    makeRamp(phase.gain, phaseInvert ? -1 : 1, context, 0.015);
+    const w = clamp((Number(width) || 100) / 100, 0, 1.5);
+    makeRamp(widthLL.gain, 0.5 * (1 + w), context, 0.03);
+    makeRamp(widthRR.gain, 0.5 * (1 + w), context, 0.03);
+    makeRamp(widthLR.gain, 0.5 * (1 - w), context, 0.03);
+    makeRamp(widthRL.gain, 0.5 * (1 - w), context, 0.03);
+  };
+
+  /** Automation playback writes the fader directly (volume is a 0-100 fader value). */
+  const setAutomationGain = (nextVolume) => {
+    makeRamp(fader.gain, faderToGain(nextVolume), context, 0.05);
   };
 
   const setFx = (nextFx = {}, { forceImpulse = false } = {}) => {
@@ -239,6 +306,36 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
     return clamp(Math.pow(rms * 2.6, 0.55), 0, 1);
   };
 
+  const channelStats = (node, buffer) => {
+    node.getFloatTimeDomainData(buffer);
+    let sum = 0;
+    let peak = 0;
+    for (let i = 0; i < buffer.length; i += 1) {
+      const v = buffer[i];
+      sum += v * v;
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+    }
+    return { rms: Math.sqrt(sum / buffer.length), peak };
+  };
+
+  /** True L/R RMS + peak metering for the console meters. */
+  const getMeters = () => {
+    const l = channelStats(analyserL, chain.sampleL);
+    const r = channelStats(analyserR, chain.sampleR);
+    const map = (rms) => clamp(Math.pow(rms * 2.6, 0.55), 0, 1);
+    const peak = Math.max(l.peak, r.peak);
+    return {
+      level: getLevel(),
+      left: map(l.rms),
+      right: map(r.rms),
+      peak,
+      peakLeft: l.peak,
+      peakRight: r.peak,
+      clip: peak >= 0.99,
+    };
+  };
+
   const dispose = () => {
     Object.values(chain.nodes).forEach((node) => {
       try {
@@ -258,9 +355,11 @@ export function createTrackChain(context, { fx, volume = 76, pan = 0, muted = fa
   chain.setMix = setMix;
   chain.setFx = setFx;
   chain.getLevel = getLevel;
+  chain.getMeters = getMeters;
+  chain.setAutomationGain = setAutomationGain;
   chain.dispose = dispose;
 
-  setMix({ volume, pan, muted });
+  setMix({ volume, pan, muted, preGainDb, phaseInvert, width });
   setFx(fx || {}, { forceImpulse: true });
 
   return chain;

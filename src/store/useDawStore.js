@@ -44,7 +44,7 @@ const uid = (prefix) => `${prefix}-${Date.now().toString(36)}-${(seq += 1).toStr
 export const createFxChain = (overrides = {}) => ({
   eq: { on: true, low: 0, mid: 0, high: 0, ...(overrides.eq || {}) },
   reverb: { on: false, mix: 18, decay: 2.4, ...(overrides.reverb || {}) },
-  delay: { on: false, time: 280, feedback: 28, ...(overrides.delay || {}) },
+  delay: { on: false, time: 280, feedback: 28, mix: 24, ...(overrides.delay || {}) },
   compressor: { on: true, threshold: -20, ratio: 3, ...(overrides.compressor || {}) },
 });
 
@@ -58,9 +58,17 @@ const makeTrack = (id, name, type, color, overrides = {}) => ({
   armed: false,
   volume: 78,
   pan: 0,
+  // Console input stage + routing (defaults keep old projects sounding identical)
+  preGainDb: 0,
+  phaseInvert: false,
+  width: 100,
+  output: 'Master',
+  automationOn: false,
+  automation: [],
   fx: createFxChain(),
   ...overrides,
   fx: createFxChain(overrides.fx),
+  automation: overrides.automation ? overrides.automation.map((p) => ({ ...p })) : [],
 });
 
 const demoTracks = [
@@ -237,6 +245,9 @@ export const useDawStore = create((set, get) => ({
     bpm: 118,
     timeSignature: '4/4',
     master: 82,
+    masterMono: false,
+    masterDim: false,
+    limiterOn: true,
   },
   drawerOpen: true,
   drawerTab: 'rack',
@@ -306,6 +317,9 @@ export const useDawStore = create((set, get) => ({
   setTimeSignature: (timeSignature) =>
     set((state) => ({ transport: { ...state.transport, timeSignature } })),
   setMaster: (master) => set((state) => ({ transport: { ...state.transport, master: clamp(master, 0, 100) } })),
+  setMasterMono: (masterMono) => set((state) => ({ transport: { ...state.transport, masterMono: Boolean(masterMono) } })),
+  setMasterDim: (masterDim) => set((state) => ({ transport: { ...state.transport, masterDim: Boolean(masterDim) } })),
+  setLimiterOn: (limiterOn) => set((state) => ({ transport: { ...state.transport, limiterOn: Boolean(limiterOn) } })),
   seek: (beat) => {
     const next = Math.max(0, beat);
     set({ playhead: next });
@@ -375,6 +389,61 @@ export const useDawStore = create((set, get) => ({
   setPan: (trackId, pan) =>
     set((state) => ({
       tracks: state.tracks.map((track) => (track.id === trackId ? { ...track, pan: clamp(pan, -50, 50) } : track)),
+    })),
+  setPreGain: (trackId, preGainDb) =>
+    set((state) => ({
+      tracks: state.tracks.map((track) =>
+        track.id === trackId ? { ...track, preGainDb: clamp(Number(preGainDb) || 0, -24, 24) } : track,
+      ),
+    })),
+  togglePhase: (trackId) =>
+    set((state) => ({
+      tracks: state.tracks.map((track) => (track.id === trackId ? { ...track, phaseInvert: !track.phaseInvert } : track)),
+    })),
+  setWidth: (trackId, width) =>
+    set((state) => ({
+      tracks: state.tracks.map((track) =>
+        track.id === trackId ? { ...track, width: clamp(Number(width) || 100, 0, 150) } : track,
+      ),
+    })),
+  /** Console sends: Reverb/Delay send levels ride the insert mix and auto-enable the effect. */
+  setSend: (trackId, fxKey, value) => {
+    const mix = clamp(Math.round(Number(value) || 0), 0, 100);
+    get().updateFx(trackId, fxKey, { mix, on: mix > 0 });
+  },
+  toggleAutomation: (trackId) =>
+    set((state) => ({
+      tracks: state.tracks.map((track) => (track.id === trackId ? { ...track, automationOn: !track.automationOn } : track)),
+    })),
+  recordAutomationPoint: (trackId, beat, volume) => {
+    const at = Math.round((Number(beat) || 0) * 4) / 4;
+    const level = clamp(Number(volume) || 0, 0, 100);
+    set((state) => ({
+      tracks: state.tracks.map((track) => {
+        if (track.id !== trackId) return track;
+        const points = (track.automation || []).filter((point) => Math.abs(point.beat - at) > 0.12);
+        points.push({ beat: at, volume: level });
+        points.sort((a, b) => a.beat - b.beat);
+        return { ...track, automation: points.slice(-400) };
+      }),
+    }));
+  },
+  clearAutomation: (trackId) =>
+    set((state) => ({
+      tracks: state.tracks.map((track) => (track.id === trackId ? { ...track, automation: [], automationOn: false } : track)),
+    })),
+
+  // ——— Mixer bulk actions (toolbar) ———
+  muteAllTracks: () => set((state) => ({ tracks: state.tracks.map((track) => ({ ...track, muted: true })) })),
+  unmuteAllTracks: () => set((state) => ({ tracks: state.tracks.map((track) => ({ ...track, muted: false })) })),
+  clearAllSolos: () => set((state) => ({ tracks: state.tracks.map((track) => ({ ...track, solo: false })) })),
+  centerAllPans: () => set((state) => ({ tracks: state.tracks.map((track) => ({ ...track, pan: 0 })) })),
+  unityMix: () => set((state) => ({ tracks: state.tracks.map((track) => ({ ...track, volume: 76 })) })),
+  resetMixer: () =>
+    set((state) => ({
+      tracks: state.tracks.map((track) => ({
+        ...track, volume: 76, pan: 0, preGainDb: 0, phaseInvert: false, width: 100, muted: false, solo: false,
+      })),
     })),
 
   // ——— Effects ———

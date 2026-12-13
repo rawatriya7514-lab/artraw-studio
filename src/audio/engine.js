@@ -39,6 +39,62 @@ async function loadTone(context) {
   return tonePromise;
 }
 
+/** Builds the shared master post-chain (DIM + MONO paths) used live and offline. */
+export function createMasterPost(context, { dim = false, mono = false } = {}) {
+  const dimGain = context.createGain();
+  dimGain.gain.value = dim ? Math.pow(10, -12 / 20) : 1;
+  const stereoGain = context.createGain();
+  stereoGain.gain.value = mono ? 0 : 1;
+  const monoGain = context.createGain();
+  monoGain.gain.value = mono ? 1 : 0;
+  const splitter = context.createChannelSplitter(2);
+  const merger = context.createChannelMerger(2);
+  const gLL = context.createGain(); gLL.gain.value = 0.5;
+  const gLR = context.createGain(); gLR.gain.value = 0.5;
+  const gRL = context.createGain(); gRL.gain.value = 0.5;
+  const gRR = context.createGain(); gRR.gain.value = 0.5;
+  splitter.connect(gLL, 0); splitter.connect(gLR, 1);
+  splitter.connect(gRL, 0); splitter.connect(gRR, 1);
+  gLL.connect(merger, 0, 0); gLR.connect(merger, 0, 0);
+  gRL.connect(merger, 0, 1); gRR.connect(merger, 0, 1);
+  dimGain.connect(stereoGain);
+  dimGain.connect(monoGain);
+  monoGain.connect(splitter);
+  return {
+    input: dimGain,
+    output: stereoGain,
+    monoOutput: merger,
+    nodes: { dimGain, stereoGain, monoGain, splitter, merger, gLL, gLR, gRL, gRR },
+    setDim(next) {
+      dimGain.gain.setTargetAtTime(next ? Math.pow(10, -12 / 20) : 1, context.currentTime, 0.03);
+    },
+    setMono(next) {
+      const t = context.currentTime;
+      stereoGain.gain.setTargetAtTime(next ? 0 : 1, t, 0.03);
+      monoGain.gain.setTargetAtTime(next ? 1 : 0, t, 0.03);
+    },
+  };
+}
+
+/** Linear-interpolated fader value for a track's automation points at a beat. */
+export function automationValueAt(points = [], beat = 0) {
+  if (!points?.length) return null;
+  const sorted = [...points].sort((a, b) => a.beat - b.beat);
+  if (beat <= sorted[0].beat) return sorted[0].volume;
+  const last = sorted[sorted.length - 1];
+  if (beat >= last.beat) return last.volume;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const b = sorted[i];
+    if (beat <= b.beat) {
+      const a = sorted[i - 1];
+      const span = Math.max(0.0001, b.beat - a.beat);
+      const t = (beat - a.beat) / span;
+      return a.volume + (b.volume - a.volume) * t;
+    }
+  }
+  return last.volume;
+}
+
 const audibleIds = (tracks, soloedOnly = true) => {
   const soloed = tracks.filter((track) => track.solo);
   if (soloedOnly && soloed.length > 0) {
@@ -54,8 +110,16 @@ export class ArtrawAudioEngine {
     this.ready = null;
     this.masterGain = null;
     this.limiter = null;
+    this.masterPost = null;
+    this.masterMono = false;
+    this.masterDim = false;
+    this.limiterOn = true;
     this.masterAnalyser = null;
+    this.masterAnalyserL = null;
+    this.masterAnalyserR = null;
     this.masterSample = null;
+    this.masterSampleL = null;
+    this.masterSampleR = null;
     this.chains = new Map();
     this.buffers = new Map();
     this.clips = [];
@@ -98,10 +162,26 @@ export class ArtrawAudioEngine {
       this.masterAnalyser.fftSize = 512;
       this.masterAnalyser.smoothingTimeConstant = 0.6;
       this.masterSample = new Float32Array(this.masterAnalyser.fftSize);
+      this.masterAnalyserL = this.ctx.createAnalyser();
+      this.masterAnalyserR = this.ctx.createAnalyser();
+      this.masterAnalyserL.fftSize = 512;
+      this.masterAnalyserR.fftSize = 512;
+      this.masterAnalyserL.smoothingTimeConstant = 0.45;
+      this.masterAnalyserR.smoothingTimeConstant = 0.45;
+      this.masterSampleL = new Float32Array(512);
+      this.masterSampleR = new Float32Array(512);
+
+      this.masterPost = createMasterPost(this.ctx, { dim: this.masterDim, mono: this.masterMono });
+      const masterTap = this.ctx.createChannelSplitter(2);
+      this.masterPost.output.connect(this.masterAnalyser);
+      this.masterPost.monoOutput.connect(this.masterAnalyser);
+      this.masterAnalyser.connect(masterTap);
+      masterTap.connect(this.masterAnalyserL, 0);
+      masterTap.connect(this.masterAnalyserR, 1);
+      this.masterAnalyser.connect(this.ctx.destination);
 
       this.masterGain.connect(this.limiter);
-      this.limiter.connect(this.masterAnalyser);
-      this.masterAnalyser.connect(this.ctx.destination);
+      this.limiter.connect(this.masterPost.input);
 
       this.tone = await loadTone(this.ctx);
       this.emit();
@@ -146,6 +226,9 @@ export class ArtrawAudioEngine {
       bpm: this.bpm,
       playing: this.playing,
       pitchLock: this.pitchLock,
+      masterMono: this.masterMono,
+      masterDim: this.masterDim,
+      limiterOn: this.limiterOn,
       buffers: this.buffers.size,
       chains: this.chains.size,
       clipsWithAudio: this.clips.filter((clip) => clip.bufferId && this.buffers.has(clip.bufferId)).length,
@@ -190,6 +273,9 @@ export class ArtrawAudioEngine {
           volume: track.volume,
           pan: track.pan,
           muted: !audible.has(track.id),
+          preGainDb: track.preGainDb ?? 0,
+          phaseInvert: Boolean(track.phaseInvert),
+          width: track.width ?? 100,
         });
         chain.output.connect(this.masterGain);
         this.chains.set(track.id, chain);
@@ -198,6 +284,9 @@ export class ArtrawAudioEngine {
           volume: track.volume,
           pan: track.pan,
           muted: !audible.has(track.id),
+          preGainDb: track.preGainDb ?? 0,
+          phaseInvert: Boolean(track.phaseInvert),
+          width: track.width ?? 100,
         });
         chain.setFx(track.fx);
       }
@@ -220,6 +309,33 @@ export class ArtrawAudioEngine {
     this.masterValue = safe;
     const gain = masterToGain(safe);
     this.masterGain.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.02);
+  }
+
+  setMasterMono(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.masterMono) return;
+    this.masterMono = next;
+    this.masterPost?.setMono(next);
+    this.emit();
+  }
+
+  setMasterDim(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.masterDim) return;
+    this.masterDim = next;
+    this.masterPost?.setDim(next);
+    this.emit();
+  }
+
+  setLimiterOn(enabled) {
+    const next = enabled !== false;
+    if (next === this.limiterOn) return;
+    this.limiterOn = next;
+    if (this.limiter) {
+      this.limiter.threshold.setTargetAtTime(next ? -1.4 : 0, this.ctx.currentTime, 0.03);
+      this.limiter.ratio.setTargetAtTime(next ? 20 : 1, this.ctx.currentTime, 0.03);
+    }
+    this.emit();
   }
 
   setPitchLock(enabled) {
@@ -327,6 +443,15 @@ export class ArtrawAudioEngine {
     if (!this.playing || !this.ctx) return;
     const position = this.getPosition();
     this.position = position;
+
+    // Read-mode volume automation rides the channel faders during playback.
+    this.tracks.forEach((track) => {
+      if (!track.automationOn || !track.automation?.length) return;
+      const chain = this.chains.get(track.id);
+      if (!chain?.setAutomationGain) return;
+      const value = automationValueAt(track.automation, position);
+      if (value !== null) chain.setAutomationGain(value);
+    });
 
     if (!this.loop.enabled && this.sessionEnd > 0 && position >= this.sessionEnd) {
       this.finish();
@@ -518,18 +643,35 @@ export class ArtrawAudioEngine {
 
   getLevels() {
     const levels = {};
+    const meters = {};
     this.chains.forEach((chain, id) => {
       levels[id] = chain.getLevel();
+      meters[id] = chain.getMeters ? chain.getMeters() : { level: levels[id], left: levels[id], right: levels[id], peak: levels[id], clip: false };
     });
     let master = 0;
-    if (this.masterAnalyser) {
-      this.masterAnalyser.getFloatTimeDomainData(this.masterSample);
+    let masterMeter = { level: 0, left: 0, right: 0, peak: 0, clip: false };
+    const stats = (analyser, sample) => {
+      if (!analyser || !sample) return { rms: 0, peak: 0 };
+      analyser.getFloatTimeDomainData(sample);
       let sum = 0;
-      for (let i = 0; i < this.masterSample.length; i += 1) sum += this.masterSample[i] ** 2;
-      const rms = Math.sqrt(sum / this.masterSample.length);
-      master = clamp(Math.pow(rms * 2.6, 0.55), 0, 1);
+      let peak = 0;
+      for (let i = 0; i < sample.length; i += 1) {
+        sum += sample[i] ** 2;
+        const a = Math.abs(sample[i]);
+        if (a > peak) peak = a;
+      }
+      return { rms: Math.sqrt(sum / sample.length), peak };
+    };
+    if (this.masterAnalyser) {
+      const all = stats(this.masterAnalyser, this.masterSample);
+      master = clamp(Math.pow(all.rms * 2.6, 0.55), 0, 1);
+      const l = stats(this.masterAnalyserL, this.masterSampleL);
+      const r = stats(this.masterAnalyserR, this.masterSampleR);
+      const map = (rms) => clamp(Math.pow(rms * 2.6, 0.55), 0, 1);
+      const peak = Math.max(l.peak, r.peak);
+      masterMeter = { level: master, left: map(l.rms), right: map(r.rms), peak, peakLeft: l.peak, peakRight: r.peak, clip: peak >= 0.99 };
     }
-    return { master, tracks: levels };
+    return { master, tracks: levels, meters, masterMeter };
   }
 
   applyAutoMix(trackId) {
@@ -559,13 +701,17 @@ export class ArtrawAudioEngine {
     const masterGain = offline.createGain();
     masterGain.gain.value = masterToGain(transport.master ?? 82);
     const limiter = offline.createDynamicsCompressor();
-    limiter.threshold.value = -1.4;
+    const limiterOn = transport.limiterOn !== false;
+    limiter.threshold.value = limiterOn ? -1.4 : 0;
     limiter.knee.value = 0;
-    limiter.ratio.value = 20;
+    limiter.ratio.value = limiterOn ? 20 : 1;
     limiter.attack.value = 0.003;
     limiter.release.value = 0.12;
+    const masterPost = createMasterPost(offline, { dim: Boolean(transport.masterDim), mono: Boolean(transport.masterMono) });
     masterGain.connect(limiter);
-    limiter.connect(offline.destination);
+    limiter.connect(masterPost.input);
+    masterPost.output.connect(offline.destination);
+    masterPost.monoOutput.connect(offline.destination);
 
     const audible = audibleIds(tracks);
     const chains = new Map();
@@ -575,9 +721,24 @@ export class ArtrawAudioEngine {
         volume: track.volume,
         pan: track.pan,
         muted: !audible.has(track.id),
+        preGainDb: track.preGainDb ?? 0,
+        phaseInvert: Boolean(track.phaseInvert),
+        width: track.width ?? 100,
       });
       chain.output.connect(masterGain);
       chains.set(track.id, chain);
+
+      // Bake read-mode volume automation into the offline fader.
+      if (track.automationOn && track.automation?.length && chain.nodes?.fader) {
+        const param = chain.nodes.fader.gain;
+        const sorted = [...track.automation].sort((a, b) => a.beat - b.beat);
+        param.cancelScheduledValues(0);
+        param.setValueAtTime(param.value, 0);
+        sorted.forEach((point) => {
+          const t = Math.max(0, (point.beat * 60) / bpm);
+          param.linearRampToValueAtTime(Math.pow(clamp(point.volume || 0, 0, 100) / 76, 2), t);
+        });
+      }
     });
 
     const stretchCache = new Map();

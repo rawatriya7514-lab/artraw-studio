@@ -31,7 +31,11 @@ export function BottomDrawer() {
   return (
     <section
       className={`flex shrink-0 flex-col overflow-hidden border-t border-white/[0.07] bg-[#0b0e14] transition-[height] duration-300 ease-out ${
-        open ? 'h-[300px] sm:h-[332px] xl:h-[352px]' : 'h-11'
+        open
+          ? tab === 'mixer'
+            ? 'h-[368px] sm:h-[400px] xl:h-[424px]'
+            : 'h-[300px] sm:h-[332px] xl:h-[352px]'
+          : 'h-11'
       }`}
       aria-label="Channel rack, piano roll, mixer, effects and engine panel"
     >
