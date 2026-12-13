@@ -1,0 +1,158 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-daw-border;
+  }
+  
+  html {
+    @apply scrollbar-thin scrollbar-track-daw-bg scrollbar-thumb-daw-border;
+  }
+  
+  body {
+    @apply daw-bg text-daw-text min-h-screen;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+  
+  :focus-visible {
+    @apply outline-none ring-2 ring-daw-primary ring-offset-2 ring-offset-daw-bg;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium transition-all duration-150 
+           focus:outline-none focus:ring-2 focus:ring-daw-primary focus:ring-offset-2 focus:ring-offset-daw-bg
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  
+  .btn-primary {
+    @apply btn bg-daw-primary text-daw-bg hover:bg-daw-primary-hover active:scale-[0.98];
+  }
+  
+  .btn-secondary {
+    @apply btn bg-daw-surface-elevated text-daw-text hover:bg-daw-border active:scale-[0.98];
+  }
+  
+  .btn-ghost {
+    @apply btn bg-transparent text-daw-text-muted hover:bg-daw-surface-elevated hover:text-daw-text active:scale-[0.98];
+  }
+  
+  .btn-danger {
+    @apply btn bg-daw-accent text-daw-bg hover:opacity-90 active:scale-[0.98];
+  }
+  
+  .btn-icon {
+    @apply btn p-2 rounded-lg;
+  }
+  
+  .slider {
+    @apply appearance-none bg-daw-border h-1.5 rounded-full cursor-pointer
+           focus:outline-none focus:ring-2 focus:ring-daw-primary focus:ring-offset-2 focus:ring-offset-daw-bg;
+  }
+  
+  .slider::-webkit-slider-thumb {
+    @apply appearance-none w-4 h-4 bg-daw-primary rounded-full border-2 border-daw-bg
+           transition-transform duration-100 hover:scale-110 active:scale-125;
+  }
+  
+  .slider::-moz-range-thumb {
+    @apply w-4 h-4 bg-daw-primary rounded-full border-2 border-daw-bg;
+  }
+  
+  .knob {
+    @apply relative w-16 h-16;
+  }
+  
+  .knob-input {
+    @apply appearance-none w-full h-full bg-transparent cursor-pointer;
+  }
+  
+  .track-header {
+    @apply flex items-center gap-2 px-3 py-2 bg-daw-surface border-b border-daw-border 
+           min-w-[200px] max-w-[280px] flex-shrink-0;
+  }
+  
+  .track-lane {
+    @apply h-24 border-b border-daw-border/50 relative overflow-hidden;
+  }
+  
+  .clip {
+    @apply absolute h-full rounded bg-daw-primary/80 border border-daw-primary/40
+           cursor-grab active:cursor-grabbing transition-opacity duration-100
+           hover:opacity-100 hover:border-daw-primary-hover
+           flex items-center justify-between px-2 text-xs font-mono text-daw-bg;
+  }
+  
+  .clip-selected {
+    @apply border-2 border-daw-primary shadow-[0_0_0_2px_rgba(0,212,170,0.3)];
+  }
+  
+  .clip-split {
+    @apply absolute top-0 bottom-0 w-1 bg-daw-accent/50 cursor-col-resize 
+           hover:bg-daw-accent hover:w-2 transition-all duration-100;
+  }
+  
+  .grid-line {
+    @apply absolute top-0 bottom-0 w-px bg-daw-border/30 pointer-events-none;
+  }
+  
+  .grid-line-major {
+    @apply bg-daw-border/60;
+  }
+  
+  .timecode-display {
+    @apply font-mono text-lg font-medium tabular-nums tracking-tight;
+  }
+  
+  .panel {
+    @apply bg-daw-surface border-t border-daw-border;
+  }
+  
+  .drawer-handle {
+    @apply w-12 h-1.5 bg-daw-border/50 rounded-full mx-auto mt-2 mb-3 
+           hover:bg-daw-border transition-colors cursor-pointer;
+  }
+  
+  .chat-message {
+    @apply max-w-[80%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed animate-fade-in;
+  }
+  
+  .chat-message-user {
+    @apply chat-message bg-daw-primary text-daw-bg rounded-tr-none self-end ml-auto;
+  }
+  
+  .chat-message-assistant {
+    @apply chat-message bg-daw-surface-elevated text-daw-text rounded-tl-none self-start;
+  }
+  
+  .quick-action-chip {
+    @apply px-3 py-1.5 text-xs font-medium rounded-full bg-daw-surface-elevated 
+           text-daw-text-muted hover:bg-daw-border hover:text-daw-text 
+           transition-colors cursor-pointer whitespace-nowrap;
+  }
+}
+
+@layer utilities {
+  .daw-bg {
+    background-color: #0d0d0d;
+    background-image: 
+      radial-gradient(ellipse at 50% 0%, rgba(0, 212, 170, 0.03) 0%, transparent 50%),
+      linear-gradient(180deg, #0d0d0d 0%, #0a0a0a 100%);
+  }
+  
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  
+  .text-balance {
+    text-wrap: balance;
+  }
+}
