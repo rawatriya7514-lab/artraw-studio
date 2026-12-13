@@ -33,6 +33,9 @@ test('AndroidManifest declares recording, audio-settings, media-audio and intern
   const gradle = read('android/variables.gradle');
   assert.match(gradle, /compileSdkVersion = 36/);
   assert.match(gradle, /targetSdkVersion = 36/);
+  // androidx.core 1.19.x needs compileSdk 37 (unavailable in sdkmanager's
+  // stable channel); 1.18.0 is the last line targeting API 36.
+  assert.match(gradle, /androidxCoreVersion = '1\.18\.0'/);
 });
 
 test('GitHub Actions APK workflow: node, java, android sdk, web build, cap sync, gradle, artifact+release', () => {
