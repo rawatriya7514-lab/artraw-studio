@@ -51,15 +51,15 @@ jobs:
       # GitHub's ubuntu runners ship a preinstalled Android SDK; use its
       # sdkmanager directly (android-actions/setup-android@v3 fails on
       # cmdline-tools 16 with "Failed to find package 'tools'").
-      - name: Install Android 37 platform + build-tools (matches android/variables.gradle)
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+      # SDK levels are pinned to 36 (android/variables.gradle): API 37 is
+      # preview-only in sdkmanager's stable channel, Android 16 (36) is not.
+      - name: Install Android 36 platform + build-tools (matches android/variables.gradle)
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           echo "Using sdkmanager: $SDKMANAGER (root: $SDK_ROOT)"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install npm dependencies
         run: npm ci

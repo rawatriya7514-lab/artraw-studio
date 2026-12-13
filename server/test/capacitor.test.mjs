@@ -31,8 +31,8 @@ test('AndroidManifest declares recording, audio-settings, media-audio and intern
   const strings = read('android/app/src/main/res/values/strings.xml');
   assert.match(strings, /<string name="app_name">ARTRAW Studio<\/string>/);
   const gradle = read('android/variables.gradle');
-  assert.match(gradle, /compileSdkVersion = 37/);
-  assert.match(gradle, /targetSdkVersion = 37/);
+  assert.match(gradle, /compileSdkVersion = 36/);
+  assert.match(gradle, /targetSdkVersion = 36/);
 });
 
 test('GitHub Actions APK workflow: node, java, android sdk, web build, cap sync, gradle, artifact+release', () => {
@@ -45,7 +45,7 @@ test('GitHub Actions APK workflow: node, java, android sdk, web build, cap sync,
     'assembleDebug',
     'upload-artifact',
     'action-gh-release',
-    'platforms;android-37',
+    'platforms;android-36',
     'RECORD_AUDIO',
   ]) {
     assert.ok(yml.includes(needle), `workflow missing: ${needle}`);

@@ -176,7 +176,7 @@ The web app is packaged as a standalone Android app — **ARTRAW Studio**
   servers work — only point it at servers you trust.
 - **Zero-cost cloud build:** `.github/workflows/build-apk.yml` runs on
   every push to `main`/`feat/audio-engine` — Ubuntu runner installs
-  JDK 21 + Android SDK 37, builds the React bundle, runs
+  JDK 21 + Android SDK 36, builds the React bundle, runs
   `capacitor sync android`, compiles a debug-signed APK with Gradle,
   uploads it as a workflow **artifact**, and publishes a GitHub
   **prerelease** (tag `apk-v<version>.<run>`) with the ready-to-install
