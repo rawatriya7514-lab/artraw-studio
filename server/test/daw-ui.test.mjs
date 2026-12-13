@@ -115,3 +115,40 @@ test('complete mixer: console strips, insert slots, sends, stereo meters, master
   // Legacy numeric level contract (QA scripts + TopBar) must survive.
   assert.match(engine, /levels\[id\] = chain\.getLevel\(\)/);
 });
+
+test('BandLab plugin suite: 19 native plugins wired through engine, store, producer and snapshot', () => {
+  const catalog = read('src/lib/plugins.js');
+  const keys = [
+    'eq', 'gate', 'saturation', 'distortion', 'multiband', 'compressor', 'limiter',
+    'chorus', 'flanger', 'phaser', 'tremolo', 'autopan', 'ringmod', 'wah', 'pitch',
+    'bitcrush', 'imager', 'reverb', 'delay',
+  ];
+  for (const key of keys) assert.match(catalog, new RegExp(`key: '${key}'`), key);
+  assert.match(catalog, /PLUGIN_CATALOG/);
+
+  const fx = read('src/audio/fx.js');
+  for (const node of ['gateShaper', 'phaserFilters', 'chorusDelayL', 'flangerDelay', 'pitchDelay', 'ringAmp', 'wahFilter', 'autopan', 'crushShaper', 'imagerSplitter', 'mbBranchLow', 'limiter']) {
+    assert.match(fx, new RegExp(node), node);
+  }
+  assert.match(fx, /driveCurve|saturationCurve|gateCurve|crushCurve/);
+
+  const store = read('src/store/useDawStore.js');
+  for (const key of keys) assert.match(store, new RegExp(`${key}: \\{ on:`), `store default ${key}`);
+
+  const actions = read('server/lib/actions.js');
+  for (const key of keys) assert.match(actions, new RegExp(`'${key}'`), `server effect ${key}`);
+  assert.match(actions, /EFFECT_PARAMS[\s\S]*bitcrush/);
+
+  const snapshot = read('server/lib/snapshot.js');
+  assert.match(snapshot, /bitcrush: \{ on: false/);
+  assert.match(snapshot, /imager: \{ on: false, width: 100/);
+
+  const knowledge = read('server/lib/producer/knowledge.js');
+  assert.match(knowledge, /PLUGIN_PARAMS/);
+  assert.match(knowledge, /chorus: \{ on: true/);
+  assert.match(knowledge, /distortion: \{ on: true/);
+
+  const rack = read('src/components/EffectsRack.jsx');
+  assert.match(rack, /PLUGIN_CATALOG/);
+  assert.match(rack, /PLUGIN_CATEGORIES/);
+});

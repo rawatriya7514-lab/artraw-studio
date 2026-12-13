@@ -101,6 +101,16 @@ export function rulesProducer(prompt, project, context = {}) {
       if (fxPatches.delay.feedback !== undefined) args.delay_feedback = fxPatches.delay.feedback;
       if (fxPatches.delay.on === false) args.delay_mix = 0;
     }
+    // Extended BandLab-style plugin patches ride along in the generic fx map
+    // (expandFxPreset in the executor clamps/enables each one).
+    const extendedFx = {};
+    for (const key of [
+      'gate', 'saturation', 'distortion', 'multiband', 'limiter', 'chorus', 'flanger',
+      'phaser', 'tremolo', 'autopan', 'ringmod', 'wah', 'pitch', 'bitcrush', 'imager',
+    ]) {
+      if (fxPatches[key]) extendedFx[key] = fxPatches[key];
+    }
+    if (Object.keys(extendedFx).length) args.fx = extendedFx;
     calls.push(call('apply_fx_preset', args));
   } else if (/reverb/.test(text) && fxTarget) {
     calls.push(call('apply_fx_preset', {

@@ -3,6 +3,7 @@ import { CirclePlus, SlidersHorizontal, Volume2 } from 'lucide-react';
 import { useDawStore, getAudibleTrackIds } from '../store/useDawStore';
 import { audioEngine } from '../audio/engine';
 import { clamp, dbFromFader, panLabel, withAlpha } from '../lib/format';
+import { PLUGIN_CATALOG } from '../lib/plugins';
 import { Fader, Knob } from './ui/Controls';
 
 const STATE_BUTTONS = [
@@ -11,12 +12,18 @@ const STATE_BUTTONS = [
   { key: 'armed', label: 'R', title: 'Arm for record', active: 'bg-red-500/25 text-red-300 ring-1 ring-red-400/50' },
 ];
 
-const INSERT_SLOTS = [
-  { key: 'eq', label: 'EQ', color: '#ff6b4a' },
-  { key: 'compressor', label: 'COMP', color: '#a78bfa' },
-  { key: 'reverb', label: 'REV', color: '#38bdf8' },
-  { key: 'delay', label: 'DLY', color: '#fbbf24' },
-];
+const INSERT_SHORT_LABELS = {
+  eq: 'EQ', gate: 'GATE', saturation: 'SAT', distortion: 'DIST', multiband: 'MB',
+  compressor: 'COMP', limiter: 'LIM', chorus: 'CHO', flanger: 'FLG', phaser: 'PHS',
+  tremolo: 'TREM', autopan: 'APAN', ringmod: 'RING', wah: 'WAH', pitch: 'PITCH',
+  bitcrush: 'CRUSH', imager: 'WIDE', reverb: 'REV', delay: 'DLY',
+};
+// Every native BandLab-style plugin gets a mixer insert slot (horizontally scrollable on the strip).
+const INSERT_SLOTS = PLUGIN_CATALOG.map((plugin) => ({
+  key: plugin.key,
+  label: INSERT_SHORT_LABELS[plugin.key] || plugin.title.toUpperCase().slice(0, 5),
+  color: plugin.color,
+}));
 
 /** True stereo meter with peak tick + latching clip LED (click resets). */
 function StereoMeter({ meter, active = false, clipped = false, onReset, height = 88, label }) {
@@ -96,7 +103,7 @@ function ChannelStrip({ track, index, selected, audible, onOpenFx, meter }) {
   React.useEffect(() => { if (meter?.clip) setClipLatched(true); }, [meter?.clip]);
   React.useEffect(() => { if (!editing) setDraft(track.name); }, [track.name, editing]);
 
-  const activeFx = INSERT_SLOTS.filter((slot) => track.fx[slot.key]?.on).length;
+  const activeFx = Object.values(track.fx || {}).filter((effect) => effect?.on).length;
   const automationPoints = track.automation || [];
   const automationOn = Boolean(track.automationOn);
   const sparkMaxBeat = Math.max(16, ...automationPoints.map((p) => p.beat || 0));
@@ -214,13 +221,13 @@ function ChannelStrip({ track, index, selected, audible, onOpenFx, meter }) {
       </div>
 
       {/* Insert FX slots — click LED toggles, click label opens the rack */}
-      <div className="mt-1.5 grid w-full grid-cols-4 gap-1" aria-label={`${track.name} insert effects`}>
+      <div className="mt-1.5 flex w-full gap-1 overflow-x-auto pb-0.5 no-scrollbar" aria-label={`${track.name} insert effects (scroll for more)`}>
         {INSERT_SLOTS.map((slot) => {
           const on = Boolean(track.fx[slot.key]?.on);
           return (
             <div
               key={slot.key}
-              className="flex items-center gap-1 rounded-[4px] border px-1 py-[3px]"
+              className="flex shrink-0 items-center gap-1 rounded-[4px] border px-1 py-[3px]"
               style={{
                 borderColor: on ? withAlpha(slot.color, 0.35) : 'rgba(255,255,255,0.05)',
                 backgroundColor: on ? withAlpha(slot.color, 0.09) : 'rgba(255,255,255,0.015)',
@@ -329,7 +336,7 @@ function ChannelStrip({ track, index, selected, audible, onOpenFx, meter }) {
 
       <div className="mt-auto w-full pt-1">
         <div className="mb-1 flex items-center justify-between border-t border-white/[0.05] pt-1 text-[6px] font-semibold uppercase tracking-[0.1em] text-white/20">
-          <span>{activeFx}/4 FX</span>
+          <span>{activeFx} FX on</span>
           <span>Out → Master</span>
         </div>
         <div className="flex justify-center gap-1">

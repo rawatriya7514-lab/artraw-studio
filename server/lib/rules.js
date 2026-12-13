@@ -75,6 +75,28 @@ export function rulesAgent(prompt, project) {
     setEffect('compressor', { threshold: -22, ratio: 3.5 });
   }
 
+  // Extended BandLab-style plugin suite.
+  const pluginIntents = [
+    [/chorus/, 'chorus', { rate: 1.2, depth: 45, mix: 40 }],
+    [/flanger/, 'flanger', { rate: 0.35, depth: 55, feedback: 35, mix: 45 }],
+    [/phaser/, 'phaser', { rate: 0.6, depth: 65, mix: 50 }],
+    [/tremolo/, 'tremolo', { rate: 5, depth: 45 }],
+    [/auto[- ]?pan/, 'autopan', { rate: 1.5, depth: 60 }],
+    [/ring mod|robotic/, 'ringmod', { freq: 120, mix: 45 }],
+    [/wah/, 'wah', { freq: 900, rate: 1.2, depth: 55, mix: 60 }],
+    [/pitch shift|harmoni[sz]e/, 'pitch', { semitones: 3, mix: 50 }],
+    [/bit ?crush|8-?bit/, 'bitcrush', { bits: 6, mix: 65 }],
+    [/stereo (?:imager|widener|wid?n)|wider stereo/, 'imager', { width: 130 }],
+    [/distort|fuzz|overdrive/, 'distortion', { drive: 38, tone: 4500, mix: 50 }],
+    [/saturat/, 'saturation', { drive: 30, tone: 7000, mix: 50 }],
+    [/gate/, 'gate', { threshold: -42 }],
+    [/limiter|maximi[sz]e/, 'limiter', { ceiling: -1 }],
+    [/multiband/, 'multiband', { threshold: -20, ratio: 3 }],
+  ];
+  for (const [pattern, effect, params] of pluginIntents) {
+    if (pattern.test(lower)) setEffect(effect, params);
+  }
+
   if (track && /\b(mute|silence)\b/.test(lower)) {
     actions.push({ type: 'update_track', track_id: track.id, muted: true });
   } else if (track && /unmute/.test(lower)) {

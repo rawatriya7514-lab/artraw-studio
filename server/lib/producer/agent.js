@@ -93,7 +93,12 @@ function summarizeStep(step, project) {
           ? 'delay off'
           : `delay ${fmt(action.time ?? 280, 0)} ms, feedback ${fmt(action.feedback ?? 28, 0)}%`;
       }
-      return action.effect;
+      if (action.enabled === false) return `${action.effect} off`;
+      const params = Object.entries(action)
+        .filter(([key]) => !['type', 'via', 'trackId', 'effect', 'enabled', 'preset'].includes(key))
+        .map(([key, value]) => `${key} ${fmt(value, Number.isInteger(value) ? 0 : 2)}`)
+        .join(', ');
+      return params ? `${action.effect} ${params}` : `${action.effect} on`;
     });
     const duck = /\bsidechain/.test(presetLabel) ? ' (beat ducks under the kick)' : '';
     return `${name}: ${lines.join('; ')}${presetLabel ? ` [${presetLabel}]` : ''}${duck}.`;

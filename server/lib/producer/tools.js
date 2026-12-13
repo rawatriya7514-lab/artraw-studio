@@ -132,6 +132,16 @@ export const PRODUCER_TOOL_DEFINITIONS = [
           delay_mix: { type: 'number', minimum: 0, maximum: 100, description: 'Delay wet mix %' },
           delay_time_ms: { type: 'number', minimum: 20, maximum: 1000 },
           delay_feedback: { type: 'number', minimum: 0, maximum: 90 },
+          fx: {
+            type: 'object',
+            description:
+              'Extended plugin suite, keyed by plugin name with concrete params (on defaults true when params are given): ' +
+              'gate{threshold}, saturation{drive,tone,mix}, distortion{drive,tone,mix}, multiband{threshold,ratio}, ' +
+              'limiter{ceiling}, chorus{rate,depth,mix}, flanger{rate,depth,feedback,mix}, phaser{rate,depth,mix}, ' +
+              'tremolo{rate,depth}, autopan{rate,depth}, ringmod{freq,mix}, wah{freq,rate,depth,mix}, ' +
+              'pitch{semitones,mix}, bitcrush{bits,mix}, imager{width}.',
+            additionalProperties: { type: 'object', additionalProperties: true },
+          },
         },
         required: ['track_id'],
         additionalProperties: false,
@@ -241,10 +251,19 @@ export function normalizeToolCall(raw) {
     put('delay_feedback', num(a.delay_feedback ?? a.delayFeedback));
     if (a.reverb && typeof a.reverb === 'object') args.reverb_settings = a.reverb;
     if (a.delay && typeof a.delay === 'object') args.delay_settings = a.delay;
+    if (a.fx && typeof a.fx === 'object') args.fx = a.fx;
+    // Extended plugins may also arrive as flat per-plugin objects.
+    for (const key of ['gate', 'saturation', 'distortion', 'multiband', 'limiter', 'chorus', 'flanger', 'phaser', 'tremolo', 'autopan', 'ringmod', 'wah', 'pitch', 'bitcrush', 'imager']) {
+      if (a[key] && typeof a[key] === 'object') {
+        args.fx = { ...(args.fx || {}), [key]: a[key] };
+      } else if (a[`${key}_settings`] && typeof a[`${key}_settings`] === 'object') {
+        args.fx = { ...(args.fx || {}), [key]: a[`${key}_settings`] };
+      }
+    }
     if (!args.track_id) return { tool: null, warning: 'Ignored apply_fx_preset: missing track_id.' };
     const hasFx = args.preset || args.eq_settings || args.compressor_settings
       || args.reverb_mix !== undefined || args.delay_mix !== undefined
-      || args.reverb_settings || args.delay_settings;
+      || args.reverb_settings || args.delay_settings || args.fx;
     if (!hasFx) return { tool: null, warning: 'Ignored apply_fx_preset: no FX settings or preset given.' };
   } else if (name === 'align_and_sync') {
     put('vocal_track_id', str(a.vocal_track_id ?? a.vocalTrackId ?? a.track_id ?? a.trackId, 80));

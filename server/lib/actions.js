@@ -3,13 +3,32 @@ import { SIDECHAIN_PRESET, expandFxPreset } from './producer/knowledge.js';
 
 const TRACK_COLORS = ['#FF6B4A', '#FFB454', '#34D399', '#38BDF8', '#A78BFA', '#F472B6', '#FACC15', '#2DD4BF'];
 const MAX_ACTIONS = 20;
-const EFFECTS = ['eq', 'compressor', 'reverb', 'delay'];
+const EFFECTS = [
+  'eq', 'gate', 'saturation', 'distortion', 'multiband', 'compressor', 'limiter',
+  'chorus', 'flanger', 'phaser', 'tremolo', 'autopan', 'ringmod', 'wah', 'pitch',
+  'bitcrush', 'imager', 'reverb', 'delay',
+];
 
 const EFFECT_PARAMS = {
-  eq: { low: [-12, 12], mid: [-12, 12], high: [-12, 12] },
+  eq: { low: [-12, 12], mid: [-12, 12], presence: [-12, 12], high: [-12, 12], air: [-12, 12] },
+  gate: { threshold: [-60, -6] },
+  saturation: { drive: [0, 100], tone: [800, 16000], mix: [0, 100] },
+  distortion: { drive: [0, 100], tone: [800, 16000], mix: [0, 100] },
+  multiband: { threshold: [-60, 0], ratio: [1, 20] },
   compressor: { threshold: [-60, 0], ratio: [1, 20] },
+  limiter: { ceiling: [-12, 0] },
+  chorus: { rate: [0.05, 8], depth: [0, 100], mix: [0, 100] },
+  flanger: { rate: [0.05, 4], depth: [0, 100], feedback: [0, 90], mix: [0, 100] },
+  phaser: { rate: [0.05, 4], depth: [0, 100], mix: [0, 100] },
+  tremolo: { rate: [0.1, 20], depth: [0, 100] },
+  autopan: { rate: [0.05, 12], depth: [0, 100] },
+  ringmod: { freq: [5, 1200], mix: [0, 100] },
+  wah: { freq: [150, 3500], rate: [0.05, 8], depth: [0, 100], mix: [0, 100] },
+  pitch: { semitones: [-12, 12], mix: [0, 100] },
+  bitcrush: { bits: [2, 12], mix: [0, 100] },
+  imager: { width: [0, 150] },
   reverb: { mix: [0, 100], decay: [0.2, 10] },
-  delay: { time: [20, 1000], feedback: [0, 90] },
+  delay: { time: [20, 1000], feedback: [0, 90], mix: [0, 100] },
 };
 
 const num = (value, min, max) => {
@@ -29,8 +48,23 @@ const clone = (value) => structuredClone(value);
 const newId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
 const defaultFx = () => ({
-  eq: { on: true, low: 0, mid: 0, high: 0 },
+  eq: { on: true, low: 0, mid: 0, presence: 0, high: 0, air: 0 },
+  gate: { on: false, threshold: -42 },
+  saturation: { on: false, drive: 18, tone: 7000, mix: 50 },
+  distortion: { on: false, drive: 35, tone: 4500, mix: 50 },
+  multiband: { on: false, threshold: -20, ratio: 3 },
   compressor: { on: true, threshold: -20, ratio: 3 },
+  limiter: { on: false, ceiling: -1 },
+  chorus: { on: false, rate: 1.2, depth: 45, mix: 40 },
+  flanger: { on: false, rate: 0.35, depth: 55, feedback: 35, mix: 45 },
+  phaser: { on: false, rate: 0.6, depth: 65, mix: 50 },
+  tremolo: { on: false, rate: 5, depth: 45 },
+  autopan: { on: false, rate: 1.5, depth: 60 },
+  ringmod: { on: false, freq: 120, mix: 45 },
+  wah: { on: false, freq: 900, rate: 1.2, depth: 55, mix: 60 },
+  pitch: { on: false, semitones: 3, mix: 50 },
+  bitcrush: { on: false, bits: 8, mix: 70 },
+  imager: { on: false, width: 100 },
   reverb: { on: false, mix: 18, decay: 2.4 },
   delay: { on: false, time: 280, feedback: 28 },
 });

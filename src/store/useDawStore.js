@@ -42,10 +42,25 @@ let seq = 0;
 const uid = (prefix) => `${prefix}-${Date.now().toString(36)}-${(seq += 1).toString(36)}`;
 
 export const createFxChain = (overrides = {}) => ({
-  eq: { on: true, low: 0, mid: 0, high: 0, ...(overrides.eq || {}) },
+  eq: { on: true, low: 0, mid: 0, presence: 0, high: 0, air: 0, ...(overrides.eq || {}) },
+  gate: { on: false, threshold: -42, ...(overrides.gate || {}) },
+  saturation: { on: false, drive: 18, tone: 7000, mix: 50, ...(overrides.saturation || {}) },
+  distortion: { on: false, drive: 35, tone: 4500, mix: 50, ...(overrides.distortion || {}) },
+  multiband: { on: false, threshold: -20, ratio: 3, ...(overrides.multiband || {}) },
+  compressor: { on: true, threshold: -20, ratio: 3, ...(overrides.compressor || {}) },
+  limiter: { on: false, ceiling: -1, ...(overrides.limiter || {}) },
+  chorus: { on: false, rate: 1.2, depth: 45, mix: 40, ...(overrides.chorus || {}) },
+  flanger: { on: false, rate: 0.35, depth: 55, feedback: 35, mix: 45, ...(overrides.flanger || {}) },
+  phaser: { on: false, rate: 0.6, depth: 65, mix: 50, ...(overrides.phaser || {}) },
+  tremolo: { on: false, rate: 5, depth: 45, ...(overrides.tremolo || {}) },
+  autopan: { on: false, rate: 1.5, depth: 60, ...(overrides.autopan || {}) },
+  ringmod: { on: false, freq: 120, mix: 45, ...(overrides.ringmod || {}) },
+  wah: { on: false, freq: 900, rate: 1.2, depth: 55, mix: 60, ...(overrides.wah || {}) },
+  pitch: { on: false, semitones: 3, mix: 50, ...(overrides.pitch || {}) },
+  bitcrush: { on: false, bits: 8, mix: 70, ...(overrides.bitcrush || {}) },
+  imager: { on: false, width: 100, ...(overrides.imager || {}) },
   reverb: { on: false, mix: 18, decay: 2.4, ...(overrides.reverb || {}) },
   delay: { on: false, time: 280, feedback: 28, mix: 24, ...(overrides.delay || {}) },
-  compressor: { on: true, threshold: -20, ratio: 3, ...(overrides.compressor || {}) },
 });
 
 const makeTrack = (id, name, type, color, overrides = {}) => ({

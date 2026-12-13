@@ -17,6 +17,38 @@
 
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+/** Param ranges for the extended BandLab-style plugin suite (mirrors the client engine). */
+export const PLUGIN_PARAMS = {
+  gate: { threshold: [-60, -6] },
+  saturation: { drive: [0, 100], tone: [800, 16000], mix: [0, 100] },
+  distortion: { drive: [0, 100], tone: [800, 16000], mix: [0, 100] },
+  multiband: { threshold: [-60, 0], ratio: [1, 20] },
+  limiter: { ceiling: [-12, 0] },
+  chorus: { rate: [0.05, 8], depth: [0, 100], mix: [0, 100] },
+  flanger: { rate: [0.05, 4], depth: [0, 100], feedback: [0, 90], mix: [0, 100] },
+  phaser: { rate: [0.05, 4], depth: [0, 100], mix: [0, 100] },
+  tremolo: { rate: [0.1, 20], depth: [0, 100] },
+  autopan: { rate: [0.05, 12], depth: [0, 100] },
+  ringmod: { freq: [5, 1200], mix: [0, 100] },
+  wah: { freq: [150, 3500], rate: [0.05, 8], depth: [0, 100], mix: [0, 100] },
+  pitch: { semitones: [-12, 12], mix: [0, 100] },
+  bitcrush: { bits: [2, 12], mix: [0, 100] },
+  imager: { width: [0, 150] },
+};
+
+function clampPluginPatch(key, patch = {}) {
+  const ranges = PLUGIN_PARAMS[key];
+  if (!ranges || !patch || typeof patch !== 'object') return {};
+  const out = {};
+  for (const [param, [min, max]] of Object.entries(ranges)) {
+    const value = Number(patch[param]);
+    if (Number.isFinite(value)) out[param] = clamp(value, min, max);
+  }
+  if (typeof patch.on === 'boolean') out.on = patch.on;
+  else if (Object.keys(out).length) out.on = true;
+  return out;
+}
+
 /** Frequency map the planner reasons with (the engine exposes 3 bands). */
 export const FREQUENCY_MAP = [
   { band: 'low', region: '20–200 Hz shelf', role: 'rumble, weight, proximity mud — cut for clarity, boost sparingly for warmth' },
@@ -169,10 +201,10 @@ export function expandFxPreset(args = {}, { bpm = 120 } = {}) {
       continue;
     }
     const preset = FX_PRESETS[name];
-    if (preset.eq) out.eq = { ...preset.eq };
-    if (preset.compressor) out.compressor = { ...preset.compressor };
-    if (preset.reverb) out.reverb = { ...preset.reverb };
-    if (preset.delay) out.delay = { ...preset.delay };
+    for (const [key, value] of Object.entries(preset)) {
+      if (key === 'label' || key === 'notes' || !value || typeof value !== 'object') continue;
+      out[key] = { ...value };
+    }
   }
 
   const eqIn = normalizeEqSettings(args.eq_settings || args.eq || {});
@@ -233,6 +265,19 @@ export function expandFxPreset(args = {}, { bpm = 120 } = {}) {
   if (out.delay?.mix === 0) out.delay.on = false;
   else if (out.delay && out.delay.on === undefined && Number.isFinite(out.delay.mix)) {
     out.delay.on = out.delay.mix > 0;
+  }
+
+  // Extended plugin suite: accept per-plugin objects from args[key],
+  // args[key + '_settings'], or one generic args.fx map (LLM-planner friendly).
+  const fxMap = args.fx && typeof args.fx === 'object' ? args.fx : {};
+  for (const key of Object.keys(PLUGIN_PARAMS)) {
+    const raw = args[key] || args[`${key}_settings`] || fxMap[key];
+    const patch = clampPluginPatch(key, raw && typeof raw === 'object' ? raw : {});
+    if (Object.keys(patch).length) out[key] = { ...(out[key] || {}), ...patch };
+    else if (presetNames.length && out[key]) {
+      // Preset-supplied plugin values still get clamped/enabled consistently.
+      out[key] = { ...out[key], ...clampPluginPatch(key, out[key]) };
+    }
   }
 
   return out;
@@ -298,10 +343,10 @@ export function composeFxFromPrompt(prompt, { bpm = 120, currentFx = null } = {}
     }
     const preset = FX_PRESETS[name];
     if (!preset) continue;
-    if (preset.eq) merge({ eq: preset.eq });
-    if (preset.compressor) merge({ compressor: preset.compressor });
-    if (preset.reverb) merge({ reverb: preset.reverb });
-    if (preset.delay) merge({ delay: preset.delay });
+    for (const [key, value] of Object.entries(preset)) {
+      if (key === 'label' || key === 'notes' || !value || typeof value !== 'object') continue;
+      merge({ [key]: value });
+    }
   }
   if (reverb) merge({ reverb: { on: true, ...reverb } });
   if (delay) merge({ delay: { on: true, ...delay } });
@@ -309,6 +354,26 @@ export function composeFxFromPrompt(prompt, { bpm = 120, currentFx = null } = {}
   if (/compress|glue|tighten|\blevel (?:out|it)\b/.test(text) && !fx.compressor && wantsCleanVocal) {
     merge({ compressor: { on: true, threshold: -22, ratio: 3.5 } });
   }
+
+  // Extended BandLab-style plugin intents.
+  if (/chorus|widen.*modulat|shimmering/.test(text)) merge({ chorus: { on: true, rate: 1.2, depth: 45, mix: 40 } });
+  if (/flanger|jet effect|whoosh/.test(text)) merge({ flanger: { on: true, rate: 0.35, depth: 55, feedback: 35, mix: 45 } });
+  if (/phaser|spacey sweep|swoosh/.test(text)) merge({ phaser: { on: true, rate: 0.6, depth: 65, mix: 50 } });
+  if (/tremolo|pulsing|pump(?:ing)? volume/.test(text)) merge({ tremolo: { on: true, rate: 5, depth: 45 } });
+  if (/auto[- ]?pan|panning effect|moving (?:left|right|side)/.test(text)) merge({ autopan: { on: true, rate: 1.5, depth: 60 } });
+  if (/ring mod|robotic|cyborg/.test(text)) merge({ ringmod: { on: true, freq: 120, mix: 45 } });
+  if (/wah|wah-?wah|funky filter/.test(text)) merge({ wah: { on: true, freq: 900, rate: 1.2, depth: 55, mix: 60 } });
+  if (/distort|gritty|grunge|fuzz|overdrive|drive/.test(text)) merge({ distortion: { on: true, drive: /heavy|hard|more|extreme/.test(text) ? 65 : 38, tone: /dark|mellow/.test(text) ? 3000 : 4500, mix: 50 } });
+  if (/saturat|warm drive|tape warmth|analog warmth/.test(text)) merge({ saturation: { on: true, drive: 30, tone: 7000, mix: 50 } });
+  if (/gate|noise gate|choppy gate|stutter gate/.test(text)) merge({ gate: { on: true, threshold: -42 } });
+  if (/limit|maximi[sz]e|loud master/.test(text)) merge({ limiter: { on: true, ceiling: -1 } });
+  if (/multiband/.test(text)) merge({ multiband: { on: true, threshold: -20, ratio: 3 } });
+  if (/pitch shift|harmoni[sz]e|octave/.test(text)) {
+    const semi = Number((text.match(/([+-]?\d{1,2})\s*(?:semitone|st\b|octave)/) || [])[1]);
+    merge({ pitch: { on: true, semitones: Number.isFinite(semi) && semi !== 0 ? clamp(semi, -12, 12) : 3, mix: 50 } });
+  }
+  if (/bit ?crush|crushed|8-?bit|lo-?fi crush|destroy/.test(text)) merge({ bitcrush: { on: true, bits: 6, mix: 65 } });
+  if (/stereo (?:imager|widener|wid?n)|wider stereo|mono.*wide|make (?:it|this) wider/.test(text)) merge({ imager: { on: true, width: 130 } });
 
   const off = /\b(?:no|without|remove|kill|disable|bypass|dry)\b[^.]{0,24}\b(reverb|delay|echo)\b/.test(text);
   if (off) {

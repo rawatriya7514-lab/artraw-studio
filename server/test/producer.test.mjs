@@ -190,6 +190,31 @@ test('execution loop: sync snaps vocal to beat, mix moves faders by dB law, rend
   assert.ok(executed.steps.every((step) => step.status === 'applied'));
 });
 
+test('BandLab plugin intents: chorus/distortion/gate/wah reach the executed track FX', () => {
+  const plan = rulesProducer(
+    'Add chorus, distortion, a noise gate and wah to the lead vocal and make it wider',
+    sampleProject(),
+    {},
+  );
+  const fxCall = plan.calls.find((entry) => entry.tool === 'apply_fx_preset');
+  assert.ok(fxCall, 'expected an apply_fx_preset call');
+  assert.equal(fxCall.args.fx?.chorus?.on, true);
+  assert.equal(fxCall.args.fx?.distortion?.on, true);
+  assert.equal(fxCall.args.fx?.gate?.on, true);
+  assert.equal(fxCall.args.fx?.wah?.on, true);
+  assert.equal(fxCall.args.fx?.imager?.width, 130);
+
+  const executed = executeProducerPlan(plan.calls, sampleProject(), { files: [] });
+  const lead = executed.project.tracks.find((track) => track.id === 'trk-lead');
+  assert.equal(lead.fx.chorus.on, true);
+  assert.equal(lead.fx.chorus.mix, 40);
+  assert.equal(lead.fx.distortion.on, true);
+  assert.equal(lead.fx.gate.threshold, -42);
+  assert.equal(lead.fx.wah.on, true);
+  assert.equal(lead.fx.imager.width, 130);
+  assert.ok(executed.steps.every((step) => step.status !== 'error'));
+});
+
 test('sidechain intent ducks the beat track and records the routing', () => {
   const plan = rulesProducer('Sidechain the beat to the kick so the vocal punches through', sampleProject(), {});
   const executed = executeProducerPlan(plan.calls, sampleProject(), { files: [] });
