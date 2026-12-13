@@ -143,6 +143,50 @@ curl -X POST http://localhost:8787/api/projects \
 
 Projects are individual JSON files in `DATA_DIR/projects`, written with `write → rename` and per-id serialization. No database is required. IDs are validated before touching the filesystem, names are cleaned, and payloads are capped.
 
+## MCP Server — DAW control for external AI agents
+
+`server/mcp/server.js` exposes the producer agent and DAW controls over the
+official Model Context Protocol SDK (`@modelcontextprotocol/sdk`), so OpenCode,
+Claude and custom MCP clients can drive Artraw Studio directly.
+
+**Transports** (one `McpServer`, three ways in):
+
+| Transport | How | Use |
+| --- | --- | --- |
+| stdio | `npm run mcp` (`node server/mcp/server.js`) | Local Termux CLI / desktop clients that spawn the server |
+| SSE (legacy) | `GET /mcp/sse`, `POST /mcp/messages?sessionId=…` | Remote/mobile agents against the running API |
+| Streamable HTTP | `POST /mcp` (session via `mcp-session-id` header) | Modern MCP clients |
+
+Disable the HTTP transports with `MCP_ENABLED=false` (stdio is unaffected).
+
+**Tools** (all take a saved `project_id` first and persist the result; in sqlite
+mode every edit is recorded in `AgentHistory` with a before-snapshot, so it stays
+undoable via the REST undo endpoint):
+
+- `import_audio_to_track(project_id, file_path_or_url, track_name?, track_type?)` —
+  `file_path_or_url` accepts an upload id from `POST /api/audio/upload`, an
+  http(s) URL, a `/media/…` URL, or a local audio file path (probed with ffprobe).
+- `adjust_track_mix(project_id, track_id, volume_db?, volume?, pan?, mute?, solo?)` —
+  `volume_db` is relative (engine gain law `(fader/76)²`); `track_id` also accepts an exact track name.
+- `apply_fx_preset(project_id, track_id, preset?, eq_settings?, compressor_settings?, reverb_mix?, delay_mix?, …)`
+- `align_and_sync(project_id, vocal_track_id, beat_track_id?, target_bpm?)`
+- `render_final_track(project_id, format)` — records `project.renderRequest`; the web Audio Engine bounces WAV.
+- `run_producer_prompt(project_id, prompt, file_path_or_url?)` — the full producer loop
+  (inspect → plan → execute → verify → summary + undo) in one call.
+
+**Resources:**
+
+- `daw://projects` — every saved project (SQLite, or the file store when `STORAGE_DRIVER=files`).
+- `daw://project/{id}/state` — live JSON state: BPM/transport, tracks (with active FX), clips.
+
+**Register in OpenCode:** merge the snippet from the repo-root `mcp-config.json`
+into `opencode.json` (`artraw-studio` = local stdio via `node server/mcp/server.js`;
+`artraw-studio-remote` = SSE at `http://127.0.0.1:8787/mcp/sse` against a running API).
+
+```bash
+npm run mcp                 # stdio MCP server
+npm run test:mcp            # discovery + execution on in-memory, SSE, Streamable HTTP and stdio
+```
 ## Database (SQLite + Prisma)
 
 Set `STORAGE_DRIVER=sqlite` to serve the same `/api/projects` routes from relational tables instead of JSON files. The store is a single SQLite file (`DATABASE_PATH`, default `$DATA_DIR/artraw.db`) accessed through Prisma 7 with the native `node:sqlite` driver adapter — zero-cost, no database server, and it works on Termux where Prisma's glibc migrate binary cannot run.
@@ -300,6 +344,7 @@ The service is intentionally single-instance and file-backed, which fits Render/
 npm run test:server
 npm run test:db
 npm run test:producer
+npm run test:mcp
 ```
 
 The API suite starts the app on an ephemeral port with a temp data dir and covers:

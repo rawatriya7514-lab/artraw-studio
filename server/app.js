@@ -9,6 +9,7 @@ import { audioRouter } from './routes/audio.js';
 import { projectsRouter } from './routes/projects.js';
 import { agentRouter } from './routes/agent.js';
 import { dbRouter } from './routes/db.js';
+import { createMcpHttpRouter } from './mcp/server.js';
 
 function originAllowed(origin, config) {
   if (!origin) return true; // curl, server-to-server, same-origin
@@ -73,6 +74,12 @@ export async function createApp(config) {
         preference: config.llm.provider,
         rulesFallback: true,
       },
+      mcp: {
+        enabled: config.mcp?.enabled !== false,
+        server: 'artraw-studio',
+        transports: ['stdio (npm run mcp)', 'SSE /mcp/sse + /mcp/messages', 'Streamable HTTP /mcp'],
+        resources: ['daw://projects', 'daw://project/{id}/state'],
+      },
     });
   });
 
@@ -94,6 +101,12 @@ export async function createApp(config) {
   app.use('/api/projects', projectsRouter(config));
   app.use('/api/agent', agentRouter(config));
   app.use('/api/db', dbRouter(config));
+
+  // Model Context Protocol: SSE (/mcp/sse + /mcp/messages) and Streamable
+  // HTTP (/mcp) transports for external AI agents. Disable with MCP_ENABLED=false.
+  if (config.mcp?.enabled !== false) {
+    app.use('/mcp', createMcpHttpRouter(config));
+  }
 
   app.use('/api', (_req, _res, next) => {
     next(new HttpError(404, 'NOT_FOUND', 'API route not found.'));

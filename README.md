@@ -23,6 +23,7 @@ npm run qa         # Puppeteer smoke test (preview must be running)
 npm run test:server # backend API tests (WAV/MP3/OGG, CRUD, agent)
 npm run test:db     # SQLite/Prisma tests (users, snapshots, undo)
 npm run test:producer # AI Music Producer Agent tests (tools, sync, sidechain, undo)
+npm run test:mcp      # MCP server tests (discovery + execution, all transports)
 STORAGE_DRIVER=sqlite npm run server  # optional: relational project store
 npm run db:migrate  # apply SQLite migrations (idempotent)
 ```
@@ -131,6 +132,8 @@ curl -X POST http://localhost:8787/api/audio/upload \
 The DAW can set `transport.bpm = analysis.bpm` and align the first clip to `analysis.beatOffset` to sync the grid automatically.
 
 **AI Music Producer Agent** — `POST /api/agent/produce` inspects the session, then an expert-producer persona (OpenAI SDK client over OpenRouter/Groq/NVIDIA NIM, swappable via `.env`) translates prompts into ordered tool calls — `import_audio_to_track`, `adjust_track_mix`, `apply_fx_preset`, `align_and_sync`, `render_final_track` — mapping terms like “crisp vocals”, “remove muddiness”, “radio vocal effect” and “sidechain the kick” to concrete EQ/compression/reverb values from a built-in knowledge base. Calls execute sequentially against the Audio Engine state and return a numbers-first summary with undo (server snapshot in sqlite mode, client snapshot otherwise). No key? Deterministic producer rules plan the same tools offline.
+
+**MCP server** — `npm run mcp` (stdio) plus `/mcp/sse` + `/mcp/messages` (SSE) and `/mcp` (Streamable HTTP) on the API expose all five DAW tools, `run_producer_prompt`, and the `daw://projects` / `daw://project/{id}/state` resources to external AI agents (OpenCode, Claude); see `mcp-config.json` to register it.
 
 ```bash
 curl -X POST http://localhost:8787/api/agent/command \

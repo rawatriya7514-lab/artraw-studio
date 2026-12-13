@@ -104,6 +104,12 @@ export function serializeProject(project, { title = 'Untitled Project', userId =
     selectedClipId: project.selectedClipId || null,
     tracks,
     clips,
+    // Producer-agent project metadata (sidechain routing record, pending
+    // render request) rides along so sqlite round-trips stay lossless.
+    ...(project.sidechain && typeof project.sidechain === 'object' ? { sidechain: project.sidechain } : {}),
+    ...(project.renderRequest && typeof project.renderRequest === 'object'
+      ? { renderRequest: project.renderRequest }
+      : {}),
   };
 }
 
@@ -157,6 +163,10 @@ export function snapshotToProject(snapshot) {
     selectedClipId: snapshot.selectedClipId || null,
     tracks,
     clips,
+    ...(snapshot.sidechain && typeof snapshot.sidechain === 'object' ? { sidechain: snapshot.sidechain } : {}),
+    ...(snapshot.renderRequest && typeof snapshot.renderRequest === 'object'
+      ? { renderRequest: snapshot.renderRequest }
+      : {}),
   };
 }
 
@@ -214,6 +224,10 @@ export function dbRowToSnapshot(row) {
     selectedClipId: extras?.selectedClipId || null,
     tracks,
     clips,
+    ...(extras?.sidechain && typeof extras.sidechain === 'object' ? { sidechain: extras.sidechain } : {}),
+    ...(extras?.renderRequest && typeof extras.renderRequest === 'object'
+      ? { renderRequest: extras.renderRequest }
+      : {}),
   };
 }
 

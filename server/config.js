@@ -62,6 +62,11 @@ export function loadConfig(overrides = {}) {
     bpmMax: 200,
     uploadRateLimit: num(process.env.UPLOAD_RATE_LIMIT, 12),
     agentRateLimit: num(process.env.AGENT_RATE_LIMIT, 20),
+    // Model Context Protocol server (server/mcp/server.js): HTTP transports
+    // on the Express app; stdio runs via `npm run mcp`.
+    mcp: {
+      enabled: String(process.env.MCP_ENABLED || 'true').toLowerCase() !== 'false',
+    },
     ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
     ffprobePath: process.env.FFPROBE_PATH || 'ffprobe',
     llm: {
@@ -91,6 +96,7 @@ export function loadConfig(overrides = {}) {
   return {
     ...base,
     ...overrides,
+    mcp: { ...base.mcp, ...(overrides.mcp || {}) },
     llm: {
       ...base.llm,
       ...overrideLlm,
