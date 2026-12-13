@@ -16,11 +16,19 @@ datasource db {
 }
 
 model User {
-  id        Int       @id @default(autoincrement())
-  username  String    @unique
-  email     String?   @unique
-  createdAt DateTime  @default(now()) @map("created_at")
-  projects  Project[]
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  email        String?   @unique
+  // Google sign-in identity (null for legacy local users). `googleSub` is
+  // Google's immutable subject id for the account; set on first Google
+  // login, which doubles as sign-up.
+  googleSub    String?   @unique @map("google_sub")
+  displayName  String?   @map("display_name")
+  avatarUrl    String?   @map("avatar_url")
+  authProvider String    @default("local") @map("auth_provider")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  projects     Project[]
 
   @@map("Users")
 }

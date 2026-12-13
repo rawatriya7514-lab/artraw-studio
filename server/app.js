@@ -9,6 +9,8 @@ import { audioRouter } from './routes/audio.js';
 import { projectsRouter } from './routes/projects.js';
 import { agentRouter } from './routes/agent.js';
 import { dbRouter } from './routes/db.js';
+import { authRouter } from './routes/auth.js';
+import { versionRouter } from './routes/version.js';
 import { createMcpHttpRouter } from './mcp/server.js';
 
 function originAllowed(origin, config) {
@@ -48,7 +50,7 @@ export async function createApp(config) {
         return callback(new HttpError(403, 'CORS_FORBIDDEN', 'Origin is not allowed.'));
       },
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Range'],
+      allowedHeaders: ['Content-Type', 'Range', 'Authorization'],
       exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'],
     }),
   );
@@ -79,6 +81,11 @@ export async function createApp(config) {
         preference: config.llm.provider,
         rulesFallback: true,
       },
+      auth: {
+        googleEnabled: Boolean(config.auth?.googleClientId),
+        session: 'Bearer JWT (30d)',
+      },
+      updates: { endpoint: '/api/version', githubReleases: true },
       mcp: {
         enabled: config.mcp?.enabled !== false,
         server: 'artraw-studio',
@@ -106,6 +113,8 @@ export async function createApp(config) {
   app.use('/api/projects', projectsRouter(config));
   app.use('/api/agent', agentRouter(config));
   app.use('/api/db', dbRouter(config));
+  app.use('/api/auth', authRouter(config));
+  app.use('/api/version', versionRouter(config));
 
   // Model Context Protocol: SSE (/mcp/sse + /mcp/messages) and Streamable
   // HTTP (/mcp) transports for external AI agents. Disable with MCP_ENABLED=false.

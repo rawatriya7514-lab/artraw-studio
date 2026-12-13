@@ -62,6 +62,25 @@ export function loadConfig(overrides = {}) {
     bpmMax: 200,
     uploadRateLimit: num(process.env.UPLOAD_RATE_LIMIT, 12),
     agentRateLimit: num(process.env.AGENT_RATE_LIMIT, 20),
+    // Google sign-in (server/lib/auth.js + server/routes/auth.js). The client
+    // id is PUBLIC (baked into the web/APK build as VITE_GOOGLE_CLIENT_ID);
+    // the secret is only needed for the OAuth code-exchange/native flow.
+    // AUTH_SECRET signs session tokens; override in production.
+    auth: {
+      googleClientId: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+      googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      sessionSecret: process.env.AUTH_SECRET || process.env.JWT_SECRET || '',
+      sessionTtlSeconds: num(process.env.AUTH_SESSION_TTL_SECONDS, 60 * 60 * 24 * 30),
+    },
+    // Update checks: the app compares its baked version against this (or the
+    // newest GitHub release when unset) and notifies — tap opens downloadUrl.
+    app: {
+      latestVersion: process.env.APP_LATEST_VERSION || '',
+      downloadUrl: process.env.APP_DOWNLOAD_URL || '',
+      releaseUrl:
+        process.env.APP_RELEASE_URL ||
+        'https://github.com/rawatriya7514-lab/artraw-studio/releases',
+    },
     // Model Context Protocol server (server/mcp/server.js): HTTP transports
     // on the Express app; stdio runs via `npm run mcp`.
     mcp: {
@@ -97,6 +116,8 @@ export function loadConfig(overrides = {}) {
     ...base,
     ...overrides,
     mcp: { ...base.mcp, ...(overrides.mcp || {}) },
+    auth: { ...base.auth, ...(overrides.auth || {}) },
+    app: { ...base.app, ...(overrides.app || {}) },
     llm: {
       ...base.llm,
       ...overrideLlm,

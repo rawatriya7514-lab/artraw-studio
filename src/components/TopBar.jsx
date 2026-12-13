@@ -26,6 +26,9 @@ import { TIME_SIGNATURES } from '../lib/constants';
 import { beatsPerBar, clamp, formatTimecode } from '../lib/format';
 import { IconButton, Range } from './ui/Controls';
 import { ServerSettingsModal } from './ServerSettingsModal';
+import { AuthModal } from './AuthModal';
+import { AUTH_EVENT, getSession, signOut } from '../lib/auth';
+import { GoogleIcon } from './ui/GoogleIcon';
 
 function Brand() {
   return (
@@ -416,6 +419,136 @@ function ShortcutsModal() {
   );
 }
 
+const initialsOf = (user) => {
+  const source = user?.displayName || user?.username || user?.email || '?';
+  return source
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || '?';
+};
+
+/** Google sign-in button / signed-in avatar menu (top-right cluster). */
+function AuthButton({ onOpenServerSettings }) {
+  const [session, setSessionState] = useState(() => getSession());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const setEngineStatus = useDawStore((state) => state.setEngineStatus);
+
+  useEffect(() => {
+    const onAuthChanged = () => {
+      setSessionState(getSession());
+      setMenuOpen(false);
+    };
+    window.addEventListener(AUTH_EVENT, onAuthChanged);
+    return () => window.removeEventListener(AUTH_EVENT, onAuthChanged);
+  }, []);
+
+  const handleSignOut = async () => {
+    setMenuOpen(false);
+    await signOut();
+    setSessionState(null);
+    setEngineStatus('Signed out. See you soon!', 'ok');
+  };
+
+  if (!session?.user) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setAuthOpen(true)}
+          aria-label="Sign in with Google"
+          title="Sign in or create an account with Google"
+          className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-white px-2.5 text-[#1f1f1f] shadow-sm transition-all hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-900 sm:px-3"
+        >
+          <GoogleIcon size={16} />
+          <span className="hidden text-[11px] font-semibold xl:inline">Sign in</span>
+        </button>
+        <AuthModal
+          open={authOpen}
+          onClose={() => setAuthOpen(false)}
+          onOpenServerSettings={() => {
+            setAuthOpen(false);
+            onOpenServerSettings?.();
+          }}
+        />
+      </>
+    );
+  }
+
+  const user = session.user;
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setMenuOpen((value) => !value)}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label={`Account menu for ${user.displayName || user.username || user.email}`}
+        title={user.displayName || user.email || user.username}
+        className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.035] py-1 pl-1 pr-1.5 text-white/75 transition-all hover:border-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-900 sm:pr-2.5"
+      >
+        {user.avatarUrl ? (
+          <img src={user.avatarUrl} alt="" className="h-8 w-8 rounded-lg object-cover" referrerPolicy="no-referrer" />
+        ) : (
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/20 text-[11px] font-bold text-accent-300">
+            {initialsOf(user)}
+          </span>
+        )}
+        <span className="hidden max-w-[110px] truncate text-[11px] font-semibold xl:inline">
+          {user.displayName || user.username}
+        </span>
+        <ChevronDown size={13} className={`hidden text-white/40 transition-transform sm:block ${menuOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {menuOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close account menu"
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => setMenuOpen(false)}
+          />
+          <div
+            role="menu"
+            className="absolute right-0 top-[calc(100%+8px)] z-50 w-[240px] animate-scale-in rounded-2xl border border-white/10 bg-ink-900 p-2 shadow-2xl"
+          >
+            <div className="flex items-center gap-2.5 rounded-xl bg-white/[0.03] px-3 py-2.5">
+              {user.avatarUrl ? (
+                <img src={user.avatarUrl} alt="" className="h-9 w-9 rounded-xl object-cover" referrerPolicy="no-referrer" />
+              ) : (
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/20 text-[12px] font-bold text-accent-300">
+                  {initialsOf(user)}
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-bold text-white">
+                  {user.displayName || user.username}
+                </span>
+                <span className="block truncate text-[10px] text-white/40">{user.email || ''}</span>
+              </span>
+              {user.provider === 'google' && (
+                <span className="flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[8px] font-semibold text-white/55">
+                  <GoogleIcon size={10} /> Google
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleSignOut}
+              className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-[11px] font-semibold text-red-300/90 transition-colors hover:bg-red-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
+              Sign out
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TopBar() {
   const aiOpen = useDawStore((state) => state.aiOpen);
   const toggleAi = useDawStore((state) => state.toggleAi);
@@ -468,6 +601,7 @@ export function TopBar() {
               <CircleHelp size={15} />
             </IconButton>
           </div>
+          <AuthButton onOpenServerSettings={() => setServerSettingsOpen(true)} />
           <button
             type="button"
             onClick={() => setServerSettingsOpen(true)}

@@ -64,12 +64,6 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build the React production bundle
-        run: npm run build
-
-      - name: Sync Capacitor Android (web assets + config + manifest)
-        run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
-
       - name: Stamp version from package.json + run number
         run: |
           VERSION="$(node -p "require('./package.json').version")"
@@ -78,10 +72,22 @@ jobs:
           sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION}.${GITHUB_RUN_NUMBER}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
 
+      # VITE_APP_VERSION is baked into the bundle so the in-app update
+      # notifier can compare against the newest GitHub release.
+      # GOOGLE_CLIENT_ID comes from the repo Variable (public id) or secret.
+      - name: Build the React production bundle
+        run: npm run build
+        env:
+          VITE_APP_VERSION: ${{ env.APP_VERSION }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+
+      - name: Sync Capacitor Android (web assets + config + manifest)
+        run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
+
       - name: Verify Android permissions survived sync
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_MEDIA_AUDIO INTERNET; do
+          for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_MEDIA_AUDIO INTERNET POST_NOTIFICATIONS; do
             grep -q "android.permission.${perm}" "$MANIFEST" \
               && echo "OK  ${perm}" \
               || { echo "MISSING ${perm} in $MANIFEST" >&2; exit 1; }
@@ -121,6 +127,10 @@ jobs:
             - Built-in Web Audio engine + offline producer rules work fully offline.
             - Optional backend: TopBar → Server → enter your Termux/remote URL
               (e.g. `http://localhost:3000`).
+            - Google sign-in: TopBar → Sign in (needs GOOGLE_CLIENT_ID on the
+              server, or the `GOOGLE_CLIENT_ID` repo Variable for the build).
+            - Updates: when a newer APK is published, the app posts a
+              notification — tap it and the download opens directly.
             - Debug-signed: install directly (allow installs from this source if prompted).
           prerelease: true
           files: dist-apk/*.apk

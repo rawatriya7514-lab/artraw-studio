@@ -180,6 +180,43 @@ Storage is local under `server/data/` by default (`DATA_DIR` overrides it). Uplo
   coalesced history incl. sequencer edits), metronome, live master meter, and a `?`
   shortcuts modal. Everything works fully offline in the web build and the Android APK.
 
+## Google sign-in & update notifications
+
+**Sign in with Google** (TopBar → **Sign in**). One Google tap both signs up
+(first time → account created) and logs in (later times → same account):
+the server verifies the Google ID token (audience/issuer/expiry/verified
+email), links it to the `Users` row (`google_sub`, name, avatar), and issues
+an Artraw session token (HS256 JWT, 30 days).
+
+Setup (free, 2 minutes, one time):
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) →
+   **Create credentials → OAuth client ID → Web application**.
+2. Authorized JavaScript origins: your web origin, e.g. `http://localhost:3000`
+   (and `https://localhost` for the APK's WebView if you use GIS there).
+3. Authorized redirect URI: `<your-server>/api/auth/callback` — this is what
+   the APK's system-browser flow uses; the server then deep-links the session
+   back into the app (`artrawstudio://auth?token=…`).
+4. On the server set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a random
+   `AUTH_SECRET` (see `.env.example`), restart. For APK builds you can instead
+   set the **repo Variable** `GOOGLE_CLIENT_ID` (Settings → Variables →
+   Actions) — CI bakes it in as `VITE_GOOGLE_CLIENT_ID` automatically.
+
+Endpoints: `GET /api/auth/config`, `POST /api/auth/google` (`{idToken}`),
+`POST /api/auth/google/code`, `GET /api/auth/google/url`, `GET /api/auth/callback`,
+`GET /api/auth/me` (Bearer), `POST /api/auth/logout`. Without a client id the
+endpoints answer `503 GOOGLE_NOT_CONFIGURED` and the UI explains the setup.
+
+**Update notifications.** The app checks for a newer build on launch, on focus
+and every 30 minutes — first the server's `GET /api/version` overrides
+(`APP_LATEST_VERSION` / `APP_DOWNLOAD_URL`), otherwise the newest **GitHub
+release** (which CI publishes on every push). When one exists:
+
+- an in-app banner appears — tap it (or **Update**) and the APK download opens;
+- on Android a real **system notification** is posted (Local Notifications,
+  `POST_NOTIFICATIONS` on Android 13+) — **tapping the notification redirects
+  straight to the APK download**. Dismissing the banner is remembered per version.
+
 ## Android APK (Capacitor, cloud-built)
 
 The web app is packaged as a standalone Android app — **ARTRAW Studio**

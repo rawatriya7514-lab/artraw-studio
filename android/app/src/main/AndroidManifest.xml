@@ -22,6 +22,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Google sign-in returns here: the server OAuth callback
+                 deep-links the session as artrawstudio://auth?token=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="artrawstudio" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <provider
@@ -43,6 +52,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- Optional Termux (http://localhost:3000) / remote API+ MCP connections -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Update notifications (Android 13+ runtime prompt via Capacitor
+         Local Notifications; tapping one opens the APK download) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>

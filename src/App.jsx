@@ -8,6 +8,9 @@ import { Timeline } from './components/Timeline';
 import { BottomDrawer } from './components/BottomDrawer';
 import { AISidebar } from './components/AISidebar';
 import { BrowserPanel } from './components/BrowserPanel';
+import { UpdateNotifier } from './components/UpdateNotifier';
+import { CURRENT_VERSION } from './lib/updateCheck';
+import { handleAuthDeepLink, handleAuthRedirectOnLoad } from './lib/auth';
 
 function StatusBar() {
   const [serverTick, setServerTick] = useState(0);
@@ -68,7 +71,7 @@ function StatusBar() {
           {serverMode === 'offline' ? <CloudOff size={9} className="text-accent-300/70" /> : <Server size={9} className="text-mint/60" />}
           {serverMode === 'offline' ? 'Offline' : serverMode === 'custom' ? serverBase.replace(/^https?:\/\//, '') : 'Web'}
         </span>
-        <span className="hidden lg:inline">Artraw Studio 1.0</span>
+        <span className="hidden lg:inline">Artraw Studio {CURRENT_VERSION}</span>
       </div>
     </footer>
   );
@@ -76,6 +79,29 @@ function StatusBar() {
 
 export default function App() {
   const playing = useDawStore((state) => state.transport.playing);
+
+  // Google sign-in returns: web ?auth_token=… on load, and in the APK the
+  // artrawstudio://auth deep link fired by the system-browser OAuth flow.
+  useEffect(() => {
+    let cancelled = false;
+    handleAuthRedirectOnLoad().catch(() => {});
+    let handle = null;
+    (async () => {
+      try {
+        const { App: CapApp } = await import('@capacitor/app');
+        if (cancelled) return;
+        handle = await CapApp.addListener('appUrlOpen', ({ url }) => {
+          handleAuthDeepLink(url).catch(() => {});
+        });
+      } catch {
+        // Web build: plugin unavailable, nothing to register.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      handle?.remove?.().catch(() => {});
+    };
+  }, []);
 
   // Start/stop the Web Audio transport and mirror its clock into the UI.
   useEffect(() => {
@@ -249,6 +275,7 @@ export default function App() {
         <AISidebar />
       </div>
       <StatusBar />
+      <UpdateNotifier />
     </div>
   );
 }
