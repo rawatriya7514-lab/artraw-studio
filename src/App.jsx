@@ -7,6 +7,7 @@ import { TopBar } from './components/TopBar';
 import { Timeline } from './components/Timeline';
 import { BottomDrawer } from './components/BottomDrawer';
 import { AISidebar } from './components/AISidebar';
+import { BrowserPanel } from './components/BrowserPanel';
 
 function StatusBar() {
   const [serverTick, setServerTick] = useState(0);
@@ -140,8 +141,27 @@ export default function App() {
         state.duplicateSelectedClip();
         return;
       }
+      if (modifier && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        state.undo();
+        return;
+      }
+      if (modifier && ((event.key.toLowerCase() === 'y') || (event.key.toLowerCase() === 'z' && event.shiftKey))) {
+        event.preventDefault();
+        state.redo();
+        return;
+      }
+      if (modifier && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        state.setEngineStatus(`Project "${state.projectName}" saved locally`, 'ok');
+        return;
+      }
       if (modifier) return;
 
+      if (event.key === '?') {
+        state.setShortcutsOpen(true);
+        return;
+      }
       switch (event.code) {
         case 'Space':
           event.preventDefault();
@@ -162,6 +182,21 @@ export default function App() {
           break;
         case 'KeyE':
           state.setDrawerTab('engine');
+          break;
+        case 'KeyF':
+          state.setDrawerTab('fx');
+          break;
+        case 'KeyG':
+          state.setDrawerTab('rack');
+          break;
+        case 'KeyM':
+          state.setDrawerTab('mixer');
+          break;
+        case 'KeyP':
+          if (!event.ctrlKey && !event.metaKey) state.setDrawerTab('piano');
+          break;
+        case 'KeyB':
+          state.toggleBrowser();
           break;
         case 'Delete':
         case 'Backspace':
@@ -206,6 +241,7 @@ export default function App() {
     <div className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-ink-950 text-white">
       <TopBar />
       <div className="flex min-h-0 flex-1 overflow-hidden">
+        <BrowserPanel />
         <main className="flex min-w-0 flex-1 flex-col">
           <Timeline />
           <BottomDrawer />

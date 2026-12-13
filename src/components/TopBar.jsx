@@ -3,17 +3,24 @@ import {
   AudioWaveform,
   ChevronDown,
   Circle,
+  CircleHelp,
+  LibraryBig,
   Minus,
   Pause,
   Play,
   Plus,
+  Redo2,
   Repeat2,
   ServerCog,
   SkipBack,
   Sparkles,
   Square,
+  Timer,
+  Undo2,
   Volume2,
+  X,
 } from 'lucide-react';
+import { audioEngine } from '../audio/engine';
 import { useDawStore } from '../store/useDawStore';
 import { TIME_SIGNATURES } from '../lib/constants';
 import { beatsPerBar, clamp, formatTimecode } from '../lib/format';
@@ -43,13 +50,24 @@ function Brand() {
 }
 
 function ProjectBadge() {
+  const projectName = useDawStore((state) => state.projectName);
+  const setProjectName = useDawStore((state) => state.setProjectName);
   return (
     <div className="hidden min-w-0 items-center gap-2.5 border-l border-white/[0.07] pl-3.5 xl:flex">
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.035]">
         <AudioWaveform size={14} className="text-white/45" />
       </div>
       <div className="min-w-0">
-        <p className="truncate text-[12px] font-semibold leading-none text-white/85">Midnight Drive</p>
+        <input
+          value={projectName}
+          aria-label="Project name"
+          onChange={(event) => setProjectName(event.target.value)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+          className="w-[150px] cursor-text truncate border-b border-transparent bg-transparent text-[12px] font-semibold leading-none text-white/85 outline-none transition-colors placeholder:text-white/25 focus:border-accent/60"
+        />
         <div className="mt-1 flex items-center gap-1.5">
           <span className="h-1 w-1 rounded-full bg-mint" />
           <span className="text-[9px] font-medium text-white/30">All changes saved</span>
@@ -68,6 +86,8 @@ function TransportControls() {
   const seek = useDawStore((state) => state.seek);
   const toggleRecord = useDawStore((state) => state.toggleRecord);
   const toggleLoop = useDawStore((state) => state.toggleLoop);
+  const metronome = useDawStore((state) => state.metronome);
+  const toggleMetronome = useDawStore((state) => state.toggleMetronome);
 
   return (
     <div className="flex shrink-0 items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.022] p-1 shadow-inset">
@@ -111,6 +131,15 @@ function TransportControls() {
       </button>
       <IconButton label="Toggle loop (L)" active={loop} onClick={toggleLoop} aria-pressed={loop}>
         <Repeat2 size={15} />
+      </IconButton>
+      <IconButton
+        label="Metronome"
+        active={metronome}
+        onClick={toggleMetronome}
+        aria-pressed={metronome}
+        title="Metronome — clicks on every beat while playing"
+      >
+        <Timer size={15} />
       </IconButton>
     </div>
   );
@@ -257,6 +286,38 @@ function CompactTimecode() {
   );
 }
 
+function MasterMeter() {
+  const playing = useDawStore((state) => state.transport.playing);
+  const recording = useDawStore((state) => state.transport.recording);
+  const [level, setLevel] = useState(0);
+
+  useEffect(() => {
+    if (!playing && !recording) {
+      setLevel(0);
+      return undefined;
+    }
+    const timer = setInterval(() => setLevel(audioEngine.getLevels().master || 0), 90);
+    return () => clearInterval(timer);
+  }, [playing, recording]);
+
+  const bars = [0.92, 1.25, 0.7, 1.1];
+  return (
+    <div
+      className="hidden h-10 shrink-0 items-end gap-[3px] rounded-xl border border-white/[0.06] bg-white/[0.022] px-2.5 pb-[9px] shadow-inset 2xl:flex"
+      title="Master level"
+      aria-label={`Master level ${Math.round(level * 100)} percent`}
+    >
+      {bars.map((factor, index) => (
+        <span
+          key={index}
+          className="w-[3px] rounded-full bg-gradient-to-t from-mint via-amber to-red-400 transition-[height] duration-100"
+          style={{ height: `${4 + Math.min(1, level * factor) * 20}px`, opacity: playing || recording ? 1 : 0.3 }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function MasterVolume() {
   const master = useDawStore((state) => state.transport.master);
   const setMaster = useDawStore((state) => state.setMaster);
@@ -276,14 +337,100 @@ function MasterVolume() {
   );
 }
 
+
+const SHORTCUTS = [
+  ['Space', 'Play / pause'],
+  ['Enter', 'Stop'],
+  ['R', 'Record'],
+  ['L', 'Loop on/off'],
+  ['Home', 'Return to start'],
+  ['← →', 'Move playhead (Shift = bar)'],
+  ['S', 'Split clip at playhead'],
+  ['Ctrl+D', 'Duplicate clip'],
+  ['Delete', 'Delete selected clip'],
+  ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+  ['Ctrl+S', 'Save project locally'],
+  ['B', 'Browser (loops & templates)'],
+  ['G', 'Channel Rack'],
+  ['P', 'Piano Roll'],
+  ['M', 'Mixer'],
+  ['F', 'FX Rack'],
+  ['E', 'Engine panel'],
+  ['?', 'This shortcuts list'],
+];
+
+function ShortcutsModal() {
+  const open = useDawStore((state) => state.shortcutsOpen);
+  const setShortcutsOpen = useDawStore((state) => state.setShortcutsOpen);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') setShortcutsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setShortcutsOpen]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
+      role="presentation"
+      onClick={() => setShortcutsOpen(false)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Keyboard shortcuts"
+        className="w-full max-w-md animate-scale-in rounded-t-2xl border border-white/10 bg-ink-900 p-5 shadow-2xl sm:rounded-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-[14px] font-bold text-white">
+            <CircleHelp size={16} className="text-accent-300" />
+            Keyboard shortcuts
+          </h2>
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(false)}
+            aria-label="Close shortcuts"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/45 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <X size={15} />
+          </button>
+        </div>
+        <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+          {SHORTCUTS.map(([key, label]) => (
+            <li key={key} className="flex items-center justify-between gap-3 text-[11px]">
+              <span className="text-white/55">{label}</span>
+              <kbd className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white/75 shadow-inset">
+                {key}
+              </kbd>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 export function TopBar() {
   const aiOpen = useDawStore((state) => state.aiOpen);
   const toggleAi = useDawStore((state) => state.toggleAi);
+  const canUndo = useDawStore((state) => state.undoStack.length > 0);
+  const canRedo = useDawStore((state) => state.redoStack.length > 0);
+  const undo = useDawStore((state) => state.undo);
+  const redo = useDawStore((state) => state.redo);
+  const browserOpen = useDawStore((state) => state.browserOpen);
+  const toggleBrowser = useDawStore((state) => state.toggleBrowser);
+  const setShortcutsOpen = useDawStore((state) => state.setShortcutsOpen);
   const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
 
   return (
     <>
-    <header className="relative z-40 shrink-0 border-b border-white/[0.06] bg-ink-900/95 backdrop-blur-xl">
+    <header className="relative z-40 shrink-0 border-b border-white/[0.06] bg-gradient-to-b from-[#10141e] via-ink-900/95 to-ink-900/95 backdrop-blur-xl">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-20 left-10 h-40 w-80 rounded-full bg-accent/[0.055] blur-3xl" />
       </div>
@@ -305,7 +452,22 @@ export function TopBar() {
           <div className="hidden lg:block">
             <Timecode />
           </div>
+          <MasterMeter />
           <MasterVolume />
+          <div className="hidden items-center gap-1 md:flex">
+            <IconButton label="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo}>
+              <Undo2 size={15} />
+            </IconButton>
+            <IconButton label="Redo (Ctrl+Y)" onClick={redo} disabled={!canRedo}>
+              <Redo2 size={15} />
+            </IconButton>
+            <IconButton label="Browser: loops, instruments, templates (B)" active={browserOpen} onClick={toggleBrowser} aria-pressed={browserOpen}>
+              <LibraryBig size={15} />
+            </IconButton>
+            <IconButton label="Keyboard shortcuts (?)" onClick={() => setShortcutsOpen(true)}>
+              <CircleHelp size={15} />
+            </IconButton>
+          </div>
           <button
             type="button"
             onClick={() => setServerSettingsOpen(true)}
@@ -348,6 +510,7 @@ export function TopBar() {
       </div>
     </header>
     <ServerSettingsModal open={serverSettingsOpen} onClose={() => setServerSettingsOpen(false)} />
+    <ShortcutsModal />
     </>
   );
 }

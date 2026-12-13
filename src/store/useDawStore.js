@@ -3,6 +3,40 @@ import { TRACK_COLORS } from '../lib/constants';
 import { beatsPerBar, clamp, snapBeats } from '../lib/format';
 import { hashString } from '../lib/peaks';
 import { audioEngine } from '../audio/engine';
+import { PATTERN_PRESETS, SCALE_PRESETS, emptyPattern } from '../lib/sequencerData';
+
+// Undo/redo history plumbing (see subscribe() at the bottom of this file).
+let historyRestoring = false;
+let lastHistorySignature = null;
+let lastHistoryPushAt = 0;
+const historySignature = (state) => JSON.stringify([
+  state.tracks,
+  state.clips,
+  state.seqPattern,
+  state.seqMuted,
+  state.projectName,
+  state.transport.bpm,
+  state.transport.timeSignature,
+  state.transport.master,
+  state.transport.loop,
+  state.transport.loopStart,
+  state.transport.loopEnd,
+]);
+const historySnapshot = (state) => ({
+  tracks: state.tracks,
+  clips: state.clips,
+  seqPattern: state.seqPattern,
+  seqMuted: state.seqMuted,
+  projectName: state.projectName,
+  transport: {
+    bpm: state.transport.bpm,
+    timeSignature: state.transport.timeSignature,
+    master: state.transport.master,
+    loop: state.transport.loop,
+    loopStart: state.transport.loopStart,
+    loopEnd: state.transport.loopEnd,
+  },
+});
 
 let seq = 0;
 const uid = (prefix) => `${prefix}-${Date.now().toString(36)}-${(seq += 1).toString(36)}`;
@@ -80,6 +114,7 @@ const midiClip = (id, trackId, name, start, length, sourceLength, seed) => ({
   seed,
   peaks: null,
   bufferId: null,
+  notes: [],
 });
 
 const demoClips = [
@@ -95,6 +130,95 @@ const demoClips = [
   midiClip('clip-keys-1', 'trk-keys', 'Warm Keys · Bed', 4, 28, 32, 90812),
   midiClip('clip-keys-2', 'trk-keys', 'Warm Keys · Lift', 36, 20, 24, 88411),
 ];
+
+
+function cloneDemoProject() {
+  return {
+    projectName: 'Midnight Drive',
+    bpm: 118,
+    tracks: JSON.parse(JSON.stringify(demoTracks)),
+    clips: JSON.parse(JSON.stringify(demoClips)),
+    seqPreset: null,
+  };
+}
+
+function buildTemplate(id) {
+  switch (id) {
+    case 'trap':
+      return {
+        projectName: 'Trap Night', bpm: 140, seqPreset: 'trap',
+        tracks: [
+          makeTrack('tpl-trap-drums', 'Drums', 'midi', '#34D399'),
+          makeTrack('tpl-trap-808', '808 Bass', 'audio', '#38BDF8', { fx: { compressor: { threshold: -18, ratio: 5 } } }),
+          makeTrack('tpl-trap-hat', 'Hi-Hat', 'midi', '#FBBF24'),
+          makeTrack('tpl-trap-pad', 'Dark Pad', 'midi', '#A78BFA', { fx: { reverb: { on: true, mix: 28, decay: 3.4 } } }),
+          makeTrack('tpl-trap-vox', 'Vocal Hook', 'audio', '#FF6B4A', { fx: { reverb: { on: true, mix: 18, decay: 2.6 } } }),
+        ],
+        clips: [
+          midiClip('tpl-trap-c1', 'tpl-trap-drums', 'Trap Drums · 140', 0, 64, 64, 14001),
+          audioClip('tpl-trap-c2', 'tpl-trap-808', '808 · Slide', 0, 32, 0, 32, 14002),
+          midiClip('tpl-trap-c3', 'tpl-trap-hat', 'Swirl Hats', 16, 32, 32, 14003),
+          midiClip('tpl-trap-c4', 'tpl-trap-pad', 'Dark Pad · F#min', 0, 64, 64, 14004),
+        ],
+      };
+    case 'house':
+      return {
+        projectName: 'House Party', bpm: 124, seqPreset: 'house',
+        tracks: [
+          makeTrack('tpl-house-kick', 'Four Kick', 'midi', '#FF6B4A'),
+          makeTrack('tpl-house-bass', 'House Bass', 'audio', '#34D399'),
+          makeTrack('tpl-house-keys', 'Piano Stabs', 'midi', '#A78BFA', { fx: { reverb: { on: true, mix: 20, decay: 2.6 } } }),
+          makeTrack('tpl-house-vox', 'Vocal Lead', 'audio', '#F472B6', { fx: { delay: { on: true, time: 300, feedback: 30, mix: 14 } } }),
+        ],
+        clips: [
+          midiClip('tpl-house-c1', 'tpl-house-kick', 'Four on Floor', 0, 64, 64, 24001),
+          audioClip('tpl-house-c2', 'tpl-house-bass', 'Bassline · Gmin', 0, 32, 0, 32, 24002),
+          midiClip('tpl-house-c3', 'tpl-house-keys', 'Stab Chords', 8, 32, 32, 24003),
+          audioClip('tpl-house-c4', 'tpl-house-vox', 'Vocal Hook', 32, 16, 0, 16, 24004),
+        ],
+      };
+    case 'lofi':
+      return {
+        projectName: 'Lo-Fi Tape', bpm: 82, seqPreset: 'lofi',
+        tracks: [
+          makeTrack('tpl-lofi-keys', 'Dusty Keys', 'midi', '#FFB454', { fx: { reverb: { on: true, mix: 26, decay: 3.2 } } }),
+          makeTrack('tpl-lofi-drum', 'Vinyl Drums', 'midi', '#34D399'),
+          makeTrack('tpl-lofi-bass', 'Warm Bass', 'audio', '#38BDF8'),
+          makeTrack('tpl-lofi-rain', 'Rain Loop', 'audio', '#2DD4BF', { volume: 40 }),
+        ],
+        clips: [
+          midiClip('tpl-lofi-c1', 'tpl-lofi-keys', 'Dusty Chords · Dmaj', 0, 64, 64, 82001),
+          midiClip('tpl-lofi-c2', 'tpl-lofi-drum', 'Lazy Kit · 82', 0, 64, 64, 82002),
+          audioClip('tpl-lofi-c3', 'tpl-lofi-bass', 'Coffee Bass', 4, 28, 0, 32, 82003),
+          audioClip('tpl-lofi-c4', 'tpl-lofi-rain', 'Rain on Window', 0, 64, 0, 64, 82004),
+        ],
+      };
+    case 'cinematic':
+      return {
+        projectName: 'Cinematic Score', bpm: 96, seqPreset: 'edm',
+        tracks: [
+          makeTrack('tpl-cine-str', 'Strings', 'midi', '#FFB454', { fx: { reverb: { on: true, mix: 38, decay: 4.6 } } }),
+          makeTrack('tpl-cine-pia', 'Grand Piano', 'midi', '#A78BFA', { fx: { reverb: { on: true, mix: 24, decay: 3.4 } } }),
+          makeTrack('tpl-cine-drum', 'Taiko Drums', 'midi', '#FF6B4A'),
+          makeTrack('tpl-cine-choir', 'Choir Pad', 'audio', '#F472B6', { volume: 58, fx: { reverb: { on: true, mix: 42, decay: 5 } } }),
+        ],
+        clips: [
+          midiClip('tpl-cine-c1', 'tpl-cine-str', 'String Ostinato · Emin', 0, 64, 64, 96001),
+          midiClip('tpl-cine-c2', 'tpl-cine-pia', 'Piano Theme', 8, 48, 64, 96002),
+          midiClip('tpl-cine-c3', 'tpl-cine-drum', 'Taiko Pulse', 32, 32, 32, 96003),
+          audioClip('tpl-cine-c4', 'tpl-cine-choir', 'Choir Swell', 16, 48, 0, 64, 96004),
+        ],
+      };
+    case 'empty':
+      return {
+        projectName: 'Untitled Project', bpm: 120, seqPreset: null,
+        tracks: [makeTrack('tpl-empty-1', 'Audio 1', 'audio', '#FF6B4A')],
+        clips: [],
+      };
+    default:
+      return cloneDemoProject();
+  }
+}
 
 export const useDawStore = create((set, get) => ({
   tracks: demoTracks,
@@ -115,12 +239,22 @@ export const useDawStore = create((set, get) => ({
     master: 82,
   },
   drawerOpen: true,
-  drawerTab: 'mixer',
+  drawerTab: 'rack',
   aiOpen: false,
   micMonitor: false,
   pitchLock: true,
   lastTake: null,
   engineStatus: { message: 'Audio engine ready', tone: 'idle' },
+  // Project / workspace (BandLab + FL Studio shell)
+  projectName: 'Midnight Drive',
+  browserOpen: true,
+  metronome: false,
+  shortcutsOpen: false,
+  undoStack: [],
+  redoStack: [],
+  // Channel Rack step sequencer (FL Studio style, 16 steps x 9 channels)
+  seqPattern: JSON.parse(JSON.stringify(PATTERN_PRESETS.trap.pattern)),
+  seqMuted: {},
 
   // ——— Transport ———
   setTransport: (patch) => set((state) => ({ transport: { ...state.transport, ...patch } })),
@@ -463,6 +597,165 @@ export const useDawStore = create((set, get) => ({
     return target.name;
   },
 
+  // ——— Project / workspace chrome ———
+  setProjectName: (projectName) => set({ projectName: String(projectName).slice(0, 48) }),
+  toggleBrowser: () => set((state) => ({ browserOpen: !state.browserOpen })),
+  setBrowserOpen: (browserOpen) => set({ browserOpen: Boolean(browserOpen) }),
+  toggleMetronome: () => set((state) => ({ metronome: !state.metronome })),
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen: Boolean(shortcutsOpen) }),
+
+  // ——— Undo / redo (snapshots captured by the subscribe() hook below) ———
+  undo: () => {
+    const state = get();
+    const previous = state.undoStack[state.undoStack.length - 1];
+    if (!previous) return false;
+    historyRestoring = true;
+    const selectedTrackId = previous.tracks.some((track) => track.id === state.selectedTrackId)
+      ? state.selectedTrackId
+      : previous.tracks[0]?.id ?? null;
+    const selectedClipId = previous.clips.some((clip) => clip.id === state.selectedClipId)
+      ? state.selectedClipId
+      : null;
+    set({
+      tracks: previous.tracks,
+      clips: previous.clips,
+      ...(previous.seqPattern ? { seqPattern: previous.seqPattern, seqMuted: previous.seqMuted || {} } : {}),
+      ...(previous.projectName ? { projectName: previous.projectName } : {}),
+      transport: { ...state.transport, ...previous.transport, recording: false },
+      selectedTrackId,
+      selectedClipId,
+      undoStack: state.undoStack.slice(0, -1),
+      redoStack: [historySnapshot(state), ...state.redoStack].slice(0, 60),
+    });
+    historyRestoring = false;
+    lastHistorySignature = historySignature(get());
+    return true;
+  },
+  redo: () => {
+    const state = get();
+    const next = state.redoStack[0];
+    if (!next) return false;
+    historyRestoring = true;
+    const selectedTrackId = next.tracks.some((track) => track.id === state.selectedTrackId)
+      ? state.selectedTrackId
+      : next.tracks[0]?.id ?? null;
+    const selectedClipId = next.clips.some((clip) => clip.id === state.selectedClipId)
+      ? state.selectedClipId
+      : null;
+    set({
+      tracks: next.tracks,
+      clips: next.clips,
+      ...(next.seqPattern ? { seqPattern: next.seqPattern, seqMuted: next.seqMuted || {} } : {}),
+      ...(next.projectName ? { projectName: next.projectName } : {}),
+      transport: { ...state.transport, ...next.transport, recording: false },
+      selectedTrackId,
+      selectedClipId,
+      redoStack: state.redoStack.slice(1),
+      undoStack: [...state.undoStack, historySnapshot(state)].slice(-60),
+    });
+    historyRestoring = false;
+    lastHistorySignature = historySignature(get());
+    return true;
+  },
+
+  // ——— Templates & library (Browser panel) ———
+  loadTemplate: (templateId) => {
+    const template = buildTemplate(templateId);
+    const state = get();
+    set({
+      projectName: template.projectName,
+      tracks: template.tracks,
+      clips: template.clips,
+      selectedTrackId: template.tracks[0]?.id ?? null,
+      selectedClipId: null,
+      playhead: 0,
+      transport: { ...state.transport, bpm: template.bpm, playing: false, recording: false, loopStart: 0, loopEnd: 16 },
+      ...(template.seqPreset ? { seqPattern: JSON.parse(JSON.stringify(PATTERN_PRESETS[template.seqPreset].pattern)) } : {}),
+    });
+    return template.projectName;
+  },
+  addLoopClip: (loop) => {
+    const state = get();
+    const trackId = state.addTrack('audio', loop.name);
+    const barLength = beatsPerBar(state.transport.timeSignature);
+    const clipId = get().addClip(trackId, {
+      name: loop.name,
+      start: state.playhead,
+      length: loop.bars * barLength,
+      sourceLength: loop.bars * barLength,
+      kind: 'audio',
+      seed: hashString(loop.id),
+      color: loop.color,
+    });
+    return clipId;
+  },
+  addInstrument: (preset) => {
+    const type = preset.id === 'inst-vocal' ? 'audio' : 'midi';
+    const trackId = get().addTrack(type, preset.name);
+    get().updateTrack(trackId, { color: preset.color, fx: createFxChain(preset.fx) });
+    return trackId;
+  },
+
+  // ——— Channel Rack sequencer ———
+  toggleSeqStep: (channelId, stepIndex) =>
+    set((state) => ({
+      seqPattern: {
+        ...state.seqPattern,
+        [channelId]: state.seqPattern[channelId].map((on, index) => (index === stepIndex ? !on : on)),
+      },
+    })),
+  setSeqPattern: (pattern) => set({ seqPattern: JSON.parse(JSON.stringify(pattern)) }),
+  loadPatternPreset: (presetId) => {
+    const preset = PATTERN_PRESETS[presetId];
+    if (!preset) return false;
+    set((state) => ({
+      seqPattern: JSON.parse(JSON.stringify(preset.pattern)),
+      transport: { ...state.transport, bpm: preset.bpm },
+    }));
+    return true;
+  },
+  clearSequencer: () => set({ seqPattern: emptyPattern() }),
+  randomizeSequencer: () =>
+    set((state) => ({
+      seqPattern: Object.fromEntries(
+        Object.entries(state.seqPattern).map(([channelId, steps]) => [
+          channelId,
+          steps.map((_, index) => {
+            const density = channelId === 'hat' ? 0.55 : channelId === 'kick' ? 0.32 : channelId === 'crash' ? 0.06 : 0.22;
+            return index === 0 && channelId !== 'crash' ? true : Math.random() < density;
+          }),
+        ]),
+      ),
+    })),
+  toggleSeqChannelMute: (channelId) =>
+    set((state) => ({ seqMuted: { ...state.seqMuted, [channelId]: !state.seqMuted[channelId] } })),
+
+  // ——— Piano Roll notes (per MIDI clip) ———
+  togglePianoNote: (clipId, stepIndex, pitch) =>
+    set((state) => ({
+      clips: state.clips.map((clip) => {
+        if (clip.id !== clipId) return clip;
+        const notes = clip.notes || [];
+        const exists = notes.some((note) => note.step === stepIndex && note.pitch === pitch);
+        return {
+          ...clip,
+          notes: exists
+            ? notes.filter((note) => !(note.step === stepIndex && note.pitch === pitch))
+            : [...notes, { step: stepIndex, pitch }],
+        };
+      }),
+    })),
+  setClipNotes: (clipId, notes) =>
+    set((state) => ({
+      clips: state.clips.map((clip) => (clip.id === clipId ? { ...clip, notes: notes.map((note) => ({ ...note })) } : clip)),
+    })),
+  loadScalePreset: (clipId, scaleId) => {
+    const scale = SCALE_PRESETS[scaleId];
+    if (!scale) return false;
+    get().setClipNotes(clipId, scale.notes);
+    return true;
+  },
+
   // ——— UI ———
   setSnap: (snap) => set({ snap }),
   setZoom: (zoom) => set({ zoom: clamp(Math.round(zoom), 10, 64) }),
@@ -472,6 +765,44 @@ export const useDawStore = create((set, get) => ({
   closeAi: () => set({ aiOpen: false }),
   openAi: () => set({ aiOpen: true }),
 }));
+
+// Capture undo snapshots whenever the musical content changes. Playhead
+// animation and transport toggles are ignored (reference + primitive
+// checks first, signature only when tracks/clips actually changed), and
+// rapid drags are coalesced so one gesture is one history step.
+lastHistorySignature = historySignature(useDawStore.getState());
+useDawStore.subscribe((state, prevState) => {
+  if (historyRestoring) return;
+  if (
+    state.tracks === prevState.tracks &&
+    state.clips === prevState.clips &&
+    state.seqPattern === prevState.seqPattern &&
+    state.seqMuted === prevState.seqMuted &&
+    state.projectName === prevState.projectName &&
+    state.transport.bpm === prevState.transport.bpm &&
+    state.transport.timeSignature === prevState.transport.timeSignature &&
+    state.transport.master === prevState.transport.master &&
+    state.transport.loop === prevState.transport.loop &&
+    state.transport.loopStart === prevState.transport.loopStart &&
+    state.transport.loopEnd === prevState.transport.loopEnd
+  ) {
+    return;
+  }
+  const signature = historySignature(state);
+  if (signature === lastHistorySignature) return;
+  const now = Date.now();
+  const previousSignature = lastHistorySignature;
+  lastHistorySignature = signature;
+  if (previousSignature === null || now - lastHistoryPushAt < 600) return;
+  lastHistoryPushAt = now;
+  useDawStore.setState((current) => {
+    if (historyRestoring) return current;
+    return {
+      undoStack: [...current.undoStack, historySnapshot(prevState)].slice(-60),
+      redoStack: [],
+    };
+  });
+});
 
 export const getAudibleTrackIds = (tracks) => {
   const soloed = tracks.filter((track) => track.solo);

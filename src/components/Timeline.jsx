@@ -253,6 +253,66 @@ function Ruler({ bars, barLength, zoom, contentWidth }) {
   );
 }
 
+
+const SONG_SECTIONS = [
+  { name: 'Intro', at: 0, color: '#38BDF8' },
+  { name: 'Verse', at: 0.14, color: '#34D399' },
+  { name: 'Pre', at: 0.3, color: '#FBBF24' },
+  { name: 'Chorus', at: 0.42, color: '#FF6B4A' },
+  { name: 'Verse 2', at: 0.6, color: '#34D399' },
+  { name: 'Chorus 2', at: 0.75, color: '#FF6B4A' },
+  { name: 'Outro', at: 0.9, color: '#A78BFA' },
+];
+
+/** BandLab/FL-style song-section markers above the ruler — click to jump. */
+function SectionMarkers({ bars, barLength, contentWidth }) {
+  const seek = useDawStore((state) => state.seek);
+  const playhead = useDawStore((state) => state.playhead);
+  if (!bars || bars < 4) return null;
+  return (
+    <div className="sticky left-0 z-40 flex h-[22px]" aria-label="Song sections">
+      <div
+        className={`sticky left-0 z-50 flex h-full shrink-0 items-center border-b border-r border-white/[0.07] bg-[#0b0e14] px-3 ${HEADER_WIDTH_CLASS}`}
+      >
+        <span className="text-[8px] font-semibold uppercase tracking-[0.16em] text-white/30">Sections</span>
+      </div>
+      <div className="relative h-full shrink-0" style={{ width: contentWidth }}>
+        {SONG_SECTIONS.map((section, index) => {
+          const startBar = Math.floor(section.at * bars);
+          const endBar = index + 1 < SONG_SECTIONS.length ? Math.floor(SONG_SECTIONS[index + 1].at * bars) : bars;
+          if (endBar <= startBar) return null;
+          const active = playhead >= startBar * barLength && playhead < endBar * barLength;
+          return (
+            <button
+              key={section.name}
+              type="button"
+              onClick={() => seek(startBar * barLength)}
+              title={`${section.name} — bar ${startBar + 1}`}
+              aria-label={`Jump to ${section.name}, bar ${startBar + 1}`}
+              className="group absolute inset-y-[3px] overflow-hidden rounded-[5px] border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+              style={{
+                left: `calc(${(startBar / bars) * 100}% + 1px)`,
+                width: `calc(${((endBar - startBar) / bars) * 100}% - 2px)`,
+                borderColor: withAlpha(section.color, active ? 0.65 : 0.28),
+                background: `linear-gradient(180deg, ${withAlpha(section.color, active ? 0.3 : 0.14)}, ${withAlpha(section.color, 0.05)})`,
+              }}
+            >
+              <span
+                className="flex h-full items-center gap-1 px-1.5 text-[8px] font-bold uppercase tracking-[0.1em]"
+                style={{ color: active ? section.color : withAlpha(section.color, 0.75) }}
+              >
+                <span className="h-1 w-1 rounded-full" style={{ backgroundColor: section.color }} />
+                <span className="truncate">{section.name}</span>
+                <span className="hidden font-mono font-normal text-white/30 xl:inline">{startBar + 1}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function LanePlayhead({ zoom }) {
   const playhead = useDawStore((state) => state.playhead);
   return (
@@ -562,6 +622,7 @@ export function Timeline() {
         className="timeline-scroll relative min-h-0 flex-1 overflow-auto bg-[#080a0e]"
       >
         <div className="relative min-w-max">
+          <SectionMarkers bars={bars} barLength={barLength} contentWidth={contentWidth} />
           <div className="sticky top-0 z-40 flex h-9">
             <div
               className={`sticky left-0 z-50 flex h-full shrink-0 items-center justify-between border-b border-r border-white/[0.07] bg-[#0b0e14] px-3 ${HEADER_WIDTH_CLASS}`}
@@ -583,7 +644,7 @@ export function Timeline() {
                     className="relative h-full shrink-0 overflow-hidden border-b border-white/[0.055]"
                     style={{
                       width: contentWidth,
-                      backgroundColor: track.id === selectedTrackId ? withAlpha(track.color, 0.018) : '#090b10',
+                      backgroundColor: track.id === selectedTrackId ? withAlpha(track.color, 0.018) : index % 2 === 0 ? '#090b10' : '#0a0d13',
                       backgroundImage:
                         'linear-gradient(to right, rgba(255,255,255,0.055) 1px, transparent 1px), linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px)',
                       backgroundSize: `${barLength * zoom}px 100%, ${zoom}px 100%`,
@@ -604,6 +665,15 @@ export function Timeline() {
                         trimming={activeDrag?.id === clip.id && activeDrag.mode === 'trim'}
                         onPointerDown={beginClipDrag}
                         onTrimStart={beginTrim}
+                        onDoubleClick={
+                          clip.kind === 'midi'
+                            ? (event) => {
+                                event.stopPropagation();
+                                selectClip(clip.id);
+                                useDawStore.getState().setDrawerTab('piano');
+                              }
+                            : undefined
+                        }
                       />
                     ))}
                     <LanePlayhead zoom={zoom} />
@@ -652,7 +722,7 @@ export function Timeline() {
             >
               <span className="flex items-center gap-2 text-[9px] text-white/20">
                 <span className="rounded border border-white/[0.06] bg-white/[0.02] px-1.5 py-0.5 font-mono text-[8px]">Double-click</span>
-                any lane to create a clip
+                any lane to create a clip · double-click a MIDI clip for Piano Roll
                 <span className="mx-1 text-white/10">·</span>
                 <span className="rounded border border-white/[0.06] bg-white/[0.02] px-1.5 py-0.5 font-mono text-[8px]">Space</span>
                 play

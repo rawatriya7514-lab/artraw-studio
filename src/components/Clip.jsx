@@ -13,6 +13,7 @@ export const Clip = React.memo(function Clip({
   trimming,
   onPointerDown,
   onTrimStart,
+  onDoubleClick,
 }) {
   const left = clip.start * zoom;
   const width = Math.max(16, clip.length * zoom);
@@ -26,6 +27,7 @@ export const Clip = React.memo(function Clip({
       }`}
       style={{ left, width }}
       onPointerDown={(event) => onPointerDown(event, clip)}
+      onDoubleClick={onDoubleClick ? (event) => onDoubleClick(event, clip) : undefined}
       data-clip-id={clip.id}
     >
       <div

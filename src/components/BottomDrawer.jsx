@@ -1,10 +1,20 @@
 import React from 'react';
-import { ChevronDown, ChevronUp, Cpu, SlidersHorizontal, Wand2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Cpu, LayoutGrid, Piano, SlidersHorizontal, Wand2 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import { withAlpha } from '../lib/format';
 import { Mixer } from './Mixer';
 import { EffectsRack } from './EffectsRack';
 import { EnginePanel } from './EnginePanel';
+import { ChannelRack } from './ChannelRack';
+import { PianoRoll } from './PianoRoll';
+
+const TABS = [
+  { id: 'rack', label: 'Channel Rack', icon: LayoutGrid, hint: 'G' },
+  { id: 'piano', label: 'Piano Roll', icon: Piano, hint: 'P' },
+  { id: 'mixer', label: 'Mixer', icon: SlidersHorizontal, hint: 'M' },
+  { id: 'fx', label: 'FX Rack', icon: Wand2, hint: 'F' },
+  { id: 'engine', label: 'Engine', icon: Cpu, hint: 'E' },
+];
 
 export function BottomDrawer() {
   const open = useDawStore((state) => state.drawerOpen);
@@ -13,62 +23,56 @@ export function BottomDrawer() {
   const toggleDrawer = useDawStore((state) => state.toggleDrawer);
   const track = useDawStore((state) => state.tracks.find((item) => item.id === state.selectedTrackId));
   const activeFx = track ? Object.values(track.fx).filter((effect) => effect.on).length : 0;
-
-  const openFx = () => setTab('fx');
+  const noteCount = useDawStore((state) => {
+    const clip = state.clips.find((item) => item.id === state.selectedClipId && item.kind === 'midi');
+    return clip?.notes?.length || 0;
+  });
 
   return (
     <section
       className={`flex shrink-0 flex-col overflow-hidden border-t border-white/[0.07] bg-[#0b0e14] transition-[height] duration-300 ease-out ${
-        open ? 'h-[264px] sm:h-[300px] xl:h-[322px]' : 'h-11'
+        open ? 'h-[300px] sm:h-[332px] xl:h-[352px]' : 'h-11'
       }`}
-      aria-label="Mixer, effects and engine panel"
+      aria-label="Channel rack, piano roll, mixer, effects and engine panel"
     >
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-white/[0.055] bg-[#0b0e14] px-2 sm:px-3">
-        <div role="tablist" aria-label="Bottom panel views" className="flex items-center gap-1">
-          <button
-            role="tab"
-            aria-selected={tab === 'mixer'}
-            type="button"
-            onClick={() => setTab('mixer')}
-            className={`relative flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
-              tab === 'mixer' ? 'bg-white/[0.085] text-white' : 'text-white/38 hover:bg-white/[0.04] hover:text-white/75'
-            }`}
-          >
-            <SlidersHorizontal size={13} className={tab === 'mixer' ? 'text-accent-300' : ''} />
-            Mixer
-            <span className="hidden font-mono text-[8px] font-normal text-white/25 sm:inline">M</span>
-          </button>
-          <button
-            role="tab"
-            aria-selected={tab === 'fx'}
-            type="button"
-            onClick={() => setTab('fx')}
-            className={`relative flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
-              tab === 'fx' ? 'bg-white/[0.085] text-white' : 'text-white/38 hover:bg-white/[0.04] hover:text-white/75'
-            }`}
-          >
-            <Wand2 size={13} className={tab === 'fx' ? 'text-accent-300' : ''} />
-            FX Rack
-            <span className="flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-white/[0.06] px-1 font-mono text-[7px] text-white/35">
-              {activeFx}
-            </span>
-          </button>
-          <button
-            role="tab"
-            aria-selected={tab === 'engine'}
-            type="button"
-            onClick={() => setTab('engine')}
-            className={`relative flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
-              tab === 'engine' ? 'bg-white/[0.085] text-white' : 'text-white/38 hover:bg-white/[0.04] hover:text-white/75'
-            }`}
-          >
-            <Cpu size={13} className={tab === 'engine' ? 'text-accent-300' : ''} />
-            Engine
-            <span className="hidden font-mono text-[8px] font-normal text-white/25 sm:inline">E</span>
-          </button>
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-white/[0.055] bg-gradient-to-b from-white/[0.025] to-transparent px-2 sm:px-3">
+        <div role="tablist" aria-label="Bottom panel views" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {TABS.map(({ id, label, icon: Icon, hint }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[10px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+                  active
+                    ? 'bg-gradient-to-b from-white/[0.12] to-white/[0.05] text-white shadow-inset'
+                    : 'text-white/38 hover:bg-white/[0.04] hover:text-white/75'
+                }`}
+              >
+                <Icon size={13} className={active ? 'text-accent-300' : ''} />
+                <span className="hidden sm:inline">{label}</span>
+                <span className="sm:hidden">{label.split(' ')[0]}</span>
+                {id === 'fx' && (
+                  <span className="flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-white/[0.06] px-1 font-mono text-[7px] text-white/35">
+                    {activeFx}
+                  </span>
+                )}
+                {id === 'piano' && noteCount > 0 && (
+                  <span className="flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-lilac/20 px-1 font-mono text-[7px] text-lilac">
+                    {noteCount}
+                  </span>
+                )}
+                <span className="hidden font-mono text-[8px] font-normal text-white/25 lg:inline">{hint}</span>
+                {active && <span className="absolute inset-x-2.5 -bottom-[5px] h-[2px] rounded-full bg-accent" />}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {track && (
             <div
               className="hidden items-center gap-1.5 rounded-full border px-2 py-1 sm:flex"
@@ -86,7 +90,7 @@ export function BottomDrawer() {
             type="button"
             onClick={toggleDrawer}
             aria-expanded={open}
-            aria-label={open ? 'Collapse mixer and effects' : 'Expand mixer and effects'}
+            aria-label={open ? 'Collapse bottom panel' : 'Expand bottom panel'}
             title={open ? 'Collapse panel' : 'Expand panel'}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-white/35 transition-colors hover:bg-white/[0.06] hover:text-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
           >
@@ -96,7 +100,17 @@ export function BottomDrawer() {
       </div>
 
       <div className={`min-h-0 flex-1 ${open ? 'block' : 'hidden'}`} role="tabpanel">
-        {tab === 'mixer' ? <Mixer onOpenFx={openFx} /> : tab === 'fx' ? <EffectsRack /> : <EnginePanel />}
+        {tab === 'rack' ? (
+          <ChannelRack />
+        ) : tab === 'piano' ? (
+          <PianoRoll />
+        ) : tab === 'mixer' ? (
+          <Mixer onOpenFx={() => setTab('fx')} />
+        ) : tab === 'fx' ? (
+          <EffectsRack />
+        ) : (
+          <EnginePanel />
+        )}
       </div>
     </section>
   );
