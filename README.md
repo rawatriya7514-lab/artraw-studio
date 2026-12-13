@@ -11,16 +11,19 @@ A responsive, dark-mode digital audio workstation inspired by BandLab, with a re
 ## Run it
 
 ```bash
-cd ~/daw-frontend
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # frontend  → http://localhost:5173
+npm run server     # backend   → http://localhost:8787
 ```
 
 ```bash
 npm run build      # production bundle in dist/
 npm run preview    # serve the production build on :4173
 npm run qa         # Puppeteer smoke test (preview must be running)
+npm run test:server # backend API tests (WAV/MP3/OGG, CRUD, agent)
 ```
+
+The Vite dev server proxies `/api` and `/media` to `:8787`, so the frontend can call the backend on the same origin. Copy `.env.example` to `.env` if you want to configure AI keys or storage; the API works without any key.
 
 > The npm scripts invoke Vite through `node` directly. That keeps the project working in Termux, where the `vite` shebang (`/usr/bin/env node`) is not resolvable. On a normal desktop install, `npx vite` works too.
 
@@ -88,6 +91,51 @@ const mix = await window.cadence.exportMix({ bitDepth: 24, download: true });
 console.log(mix.duration, mix.peak);
 ```
 
+## Backend API
+
+`server/` is a lightweight Node 24 + Express 5 service for uploads, tempo/key analysis, project persistence and AI orchestration. It needs `ffmpeg`/`ffprobe` on the host and runs on a free tier with local disk storage.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/audio/upload` | Multipart upload (`file`) of WAV/MP3/OGG with `kind=vocal\|instrumental`, optional `analyze=true`. Saves the file and returns a playable URL, metadata and analysis. |
+| `GET` | `/api/audio/:id` | Load an upload's metadata and fresh media URL. |
+| `GET` | `/media/:file` | Stream the stored audio (range requests supported). |
+| `GET` | `/api/projects` | List saved projects with BPM, track and clip counts. |
+| `POST` | `/api/projects` | Create `{ name, project }`; returns the stored document. |
+| `GET` | `/api/projects/:id` | Load a full project JSON. |
+| `PUT` | `/api/projects/:id` | Save `{ name?, project }` with an atomic write. |
+| `DELETE` | `/api/projects/:id` | Delete a project. |
+| `POST` | `/api/agent/command` | `{ prompt, project }` or `{ prompt, projectId }` → validated actions + patched project. |
+| `GET` | `/api/agent/providers` | Which free LLM providers are configured. |
+| `GET` | `/api/health` | Storage, limits, analysis and AI status. |
+
+**Upload + analysis** — files are validated by extension, declared type and magic bytes, capped at 50 MB, then probed with `ffprobe`. Instrumentals are decoded to 22.05 kHz mono (up to 90 s) and analysed in-process: spectral-flux onsets, a 60–200 BPM comb search with octave resolution, and Krumhansl–Kessler chroma key detection. No Python/librosa install is required. The response includes `bpm`, `bpmAlternatives` (the plausible ×2/÷2 tempo), `beatOffset`, a beat grid, `key`/`mode`/`camelot`, confidence scores and 800 waveform peaks:
+
+```bash
+curl -X POST http://localhost:8787/api/audio/upload \
+  -F "file=@instrumental.wav" -F "kind=instrumental"
+```
+
+```json
+{
+  "url": "http://localhost:8787/media/…wav",
+  "metadata": { "duration": 12, "sampleRate": 44100, "channels": 1, "codec": "pcm_s16le" },
+  "analysis": { "bpm": 120, "key": "A minor", "camelot": "8A", "bpmConfidence": 0.99, "bpmAlternatives": [{ "bpm": 60, "relation": "half", "confidence": 0.88 }], "peaks": [0.1, 0.4] }
+}
+```
+
+The DAW can set `transport.bpm = analysis.bpm` and align the first clip to `analysis.beatOffset` to sync the grid automatically.
+
+**Agent** — the server compacts the project (strips waveform peaks), sends it with an allowlisted tool schema to OpenRouter or NVIDIA NIM, then validates and applies every action with clamps. Tools cover BPM/master/loop, tracks, EQ/compressor/reverb/delay, auto-mix, clips and clip movement. If no key is set or all free providers are rate-limited, a deterministic rules engine still returns valid actions, so the endpoint never hard-fails.
+
+```bash
+curl -X POST http://localhost:8787/api/agent/command \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Set 128 BPM and add reverb to the lead vocal","projectId":"prj-…"}'
+```
+
+Storage is local under `server/data/` by default (`DATA_DIR` overrides it). Uploads are limited to 50 MB, projects to 4 MB, and upload/agent calls are rate-limited per IP. See [`server/README.md`](server/README.md) for full schemas, deployment notes and the R2/S3 migration path.
+
 ### AI co-producer
 - Docked sidebar on desktop, overlay drawer on smaller screens.
 - Chat with context-aware, simulated replies that mutate real session state.
@@ -148,6 +196,24 @@ src/
     peaks.js            deterministic demo peaks + Web Audio decoding
   store/useDawStore.js  Zustand session store and actions
   App.jsx               layout, engine clock, global shortcuts
+server/
+  index.js              server bootstrap, ffmpeg check, graceful shutdown
+  app.js                Express app, CORS, security headers, errors
+  config.js             env-driven limits, storage paths, LLM providers
+  routes/
+    audio.js            multipart upload, validation, analysis, media metadata
+    projects.js         project CRUD + summaries
+    agent.js            natural-language command endpoint
+  lib/
+    analysis.js         ffmpeg decode, FFT, BPM/key detection, peaks
+    actions.js          tool schema, action validation + project reducer
+    agent.js            provider routing, tool calls, rules fallback
+    llm.js              OpenAI-compatible chat client
+    rules.js            deterministic offline command parser
+    files.js            magic-byte checks, ffprobe, atomic JSON
+    projects.js         file-backed project store
+    rateLimit.js        per-IP fixed-window limiter
+  test/api.test.mjs     end-to-end API tests with synthetic audio
 scripts/qa.mjs          headless Chromium smoke test, audio + recording + screenshots
 ```
 
@@ -156,7 +222,8 @@ The previous unfinished attempt was preserved in `.legacy-2026-12-13/` for refer
 ## Notes
 
 - Demo clips ship with synthetic peaks only — they exercise the timeline, not the speakers. Import an audio file or record a take to hear playback and enable bounce.
-- AI responses and "auto-mix" moves are simulated locally and update the Zustand store; no network calls or API keys are involved.
-- Uploaded audio and microphone takes are decoded and stored in memory only, never uploaded.
+- The browser AI sidebar and its auto-mix moves are still simulated locally. The `/api/agent/command` endpoint is the real LLM path for clients that opt in; it returns a patched project and validated actions.
+- Browser imports and microphone takes stay in memory and are never uploaded. Backend uploads are explicit opt-in and stored on the server's local disk.
+- The backend runs without any API key or paid service: ffmpeg handles decode/metadata, JS DSP handles BPM/key, and the rules engine handles agent commands.
 - Audio requires a user gesture on most browsers; the first transport action resumes the `AudioContext`.
 - Demo session: 5 tracks / 11 clips at 118 BPM in 4/4, loop 1.1 → 5.1.

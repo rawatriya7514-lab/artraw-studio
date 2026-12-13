@@ -4,3 +4,9 @@ dist
 .DS_Store
 *.local
 npm-debug.log*
+.env
+server/data/uploads/
+server/data/audio-meta/
+server/data/projects/
+server/data/tmp/
+server/test/tone.wav
