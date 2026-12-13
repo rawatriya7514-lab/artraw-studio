@@ -1,0 +1,121 @@
+name: Build Android APK
+
+# Zero-cost cloud build: every push to main / feat/audio-engine compiles the
+# React web bundle, syncs it into the Capacitor Android project, builds a
+# debug-signed APK on an Ubuntu runner (no local Gradle/SDK needed on the
+# phone), uploads it as a workflow artifact, and publishes a GitHub
+# prerelease with the ready-to-install .apk attached.
+#
+# The debug APK is signed with the standard Android debug key, so it
+# installs directly — just enable "install via unknown apps" if prompted.
+
+on:
+  push:
+    branches:
+      - main
+      - feat/audio-engine
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build signed debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java 21 (Gradle 9 / AGP 9 toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 37 platform + build-tools (matches android/variables.gradle)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build the React production bundle
+        run: npm run build
+
+      - name: Sync Capacitor Android (web assets + config + manifest)
+        run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
+
+      - name: Stamp version from package.json + run number
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "APP_VERSION=${VERSION}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          sed -i "s/versionCode [0-9][0-9]*/versionCode ${GITHUB_RUN_NUMBER}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION}.${GITHUB_RUN_NUMBER}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+
+      - name: Verify Android permissions survived sync
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_MEDIA_AUDIO INTERNET; do
+            grep -q "android.permission.${perm}" "$MANIFEST" \
+              && echo "OK  ${perm}" \
+              || { echo "MISSING ${perm} in $MANIFEST" >&2; exit 1; }
+          done
+
+      - name: Compile debug APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Stage the APK
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             "dist-apk/artraw-studio-${APP_VERSION}.apk"
+          ls -lh dist-apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artraw-studio-apk-${{ github.sha }}
+          path: dist-apk/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub prerelease with the APK
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-v${{ env.APP_VERSION }}
+          name: ARTRAW Studio APK v${{ env.APP_VERSION }} (debug)
+          body: |
+            Standalone Android build of ARTRAW Studio (`com.artraw.studio`),
+            compiled from ${{ github.sha }} on GitHub Actions.
+
+            - Built-in Web Audio engine + offline producer rules work fully offline.
+            - Optional backend: TopBar → Server → enter your Termux/remote URL
+              (e.g. `http://localhost:3000`).
+            - Debug-signed: install directly (allow installs from this source if prompted).
+          prerelease: true
+          files: dist-apk/*.apk

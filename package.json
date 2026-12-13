@@ -10,7 +10,7 @@
     "preview": "node ./node_modules/vite/bin/vite.js preview --host 0.0.0.0",
     "server": "node server/index.js",
     "server:dev": "node --watch server/index.js",
-    "test:server": "node --test server/test/api.test.mjs server/test/db.test.mjs server/test/producer.test.mjs server/test/mcp.test.mjs",
+    "test:server": "node --test server/test/api.test.mjs server/test/db.test.mjs server/test/producer.test.mjs server/test/mcp.test.mjs server/test/capacitor.test.mjs",
     "test:db": "node --test server/test/db.test.mjs",
     "test:producer": "node --test server/test/producer.test.mjs",
     "db:generate": "node scripts/prisma-generate.mjs",
@@ -19,9 +19,15 @@
     "qa": "node scripts/qa.mjs",
     "mcp": "node server/mcp/server.js",
     "mcp:stdio": "node server/mcp/server.js",
-    "test:mcp": "node --test server/test/mcp.test.mjs"
+    "test:mcp": "node --test server/test/mcp.test.mjs",
+    "cap:sync": "npm run build && node ./node_modules/@capacitor/cli/bin/capacitor sync android",
+    "cap:android": "node ./node_modules/@capacitor/cli/bin/capacitor open android",
+    "android:build": "cd android && ./gradlew assembleDebug",
+    "test:cap": "node --test server/test/capacitor.test.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^7.10.1",
     "cors": "^2.8.6",
@@ -36,6 +42,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",

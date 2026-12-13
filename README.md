@@ -24,6 +24,7 @@ npm run test:server # backend API tests (WAV/MP3/OGG, CRUD, agent)
 npm run test:db     # SQLite/Prisma tests (users, snapshots, undo)
 npm run test:producer # AI Music Producer Agent tests (tools, sync, sidechain, undo)
 npm run test:mcp      # MCP server tests (discovery + execution, all transports)
+npm run test:cap      # Capacitor/APK config + server-switcher tests
 STORAGE_DRIVER=sqlite npm run server  # optional: relational project store
 npm run db:migrate  # apply SQLite migrations (idempotent)
 ```
@@ -155,6 +156,33 @@ Storage is local under `server/data/` by default (`DATA_DIR` overrides it). Uplo
 - Single-row transport on desktop, two-row transport on tablet, compact layout with an inline timecode on phones.
 - Sticky track headers and ruler while the arrangement scrolls.
 - Touch-friendly pointer controls throughout; safe-area padding for the AI composer.
+
+## Android APK (Capacitor, cloud-built)
+
+The web app is packaged as a standalone Android app — **ARTRAW Studio**
+(`com.artraw.studio`) — with [Capacitor](https://capacitorjs.com) 9.
+
+- **Offline-first:** the APK runs entirely on the built-in Web Audio engine
+  with the local producer rules — no server process needed. Mic recording
+  (`RECORD_AUDIO`), audio settings (`MODIFY_AUDIO_SETTINGS`), media-audio
+  imports (`READ_MEDIA_AUDIO`, Android 13+/16) and `INTERNET` are declared
+  in `android/app/src/main/AndroidManifest.xml`.
+- **Optional backend:** TopBar → **Server** opens the switcher. Leave it
+  empty for offline mode, pick the **Termux local · :3000** preset (run
+  `PORT=3000 npm run server` in Termux), or enter any remote API/MCP URL.
+  The choice persists in the WebView's localStorage; a built-in health
+  check (`GET /api/health`) verifies the server before you rely on it.
+  Cleartext HTTP is permitted (`server.cleartext`) so LAN/localhost
+  servers work — only point it at servers you trust.
+- **Zero-cost cloud build:** `.github/workflows/build-apk.yml` runs on
+  every push to `main`/`feat/audio-engine` — Ubuntu runner installs
+  JDK 21 + Android SDK 37, builds the React bundle, runs
+  `capacitor sync android`, compiles a debug-signed APK with Gradle,
+  uploads it as a workflow **artifact**, and publishes a GitHub
+  **prerelease** (tag `apk-v<version>.<run>`) with the ready-to-install
+  `.apk` attached. No Gradle/Android SDK needed on the phone.
+- Local iteration: `npm run cap:sync` (web build + sync assets into
+  `android/`); on a machine with the Android SDK, `npm run android:build`.
 
 ## Keyboard shortcuts
 

@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { Cloud, Cpu } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Cloud, CloudOff, Cpu, Server } from 'lucide-react';
+import { SERVER_SETTINGS_EVENT, getServerBaseUrl, getServerMode } from './lib/serverSettings';
 import { useDawStore } from './store/useDawStore';
 import { audioEngine } from './audio/engine';
 import { TopBar } from './components/TopBar';
@@ -8,6 +9,15 @@ import { BottomDrawer } from './components/BottomDrawer';
 import { AISidebar } from './components/AISidebar';
 
 function StatusBar() {
+  const [serverTick, setServerTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setServerTick((value) => value + 1);
+    window.addEventListener(SERVER_SETTINGS_EVENT, bump);
+    return () => window.removeEventListener(SERVER_SETTINGS_EVENT, bump);
+  }, []);
+  const serverMode = getServerMode();
+  const serverBase = getServerBaseUrl();
+  void serverTick;
   const playing = useDawStore((state) => state.transport.playing);
   const recording = useDawStore((state) => state.transport.recording);
   const bpm = useDawStore((state) => state.transport.bpm);
@@ -52,6 +62,10 @@ function StatusBar() {
         <span className="flex items-center gap-1 text-mint/45">
           <Cloud size={9} />
           {saveState}
+        </span>
+        <span className="hidden items-center gap-1 md:flex" title={serverMode === 'custom' ? serverBase : serverMode}>
+          {serverMode === 'offline' ? <CloudOff size={9} className="text-accent-300/70" /> : <Server size={9} className="text-mint/60" />}
+          {serverMode === 'offline' ? 'Offline' : serverMode === 'custom' ? serverBase.replace(/^https?:\/\//, '') : 'Web'}
         </span>
         <span className="hidden lg:inline">Artraw Studio 1.0</span>
       </div>

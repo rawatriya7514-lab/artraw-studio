@@ -14,7 +14,12 @@ import { createMcpHttpRouter } from './mcp/server.js';
 function originAllowed(origin, config) {
   if (!origin) return true; // curl, server-to-server, same-origin
   if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) return true;
-  if (config.env !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+  // Dev servers, plus the Capacitor WebView origin of the Android APK
+  // (https://localhost) so the standalone app can talk to a Termux-local
+  // (http://localhost:3000) or LAN API server it was pointed at in Settings.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+    || origin === 'capacitor://localhost'
+    || origin === 'http://localhost') {
     return true;
   }
   return false;

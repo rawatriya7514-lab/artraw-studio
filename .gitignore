@@ -17,3 +17,6 @@ server/test/tone.wav
 *.db-shm
 server/generated/
 server/data/artraw.db*
+*.apk
+android/local.properties
+dist-apk/

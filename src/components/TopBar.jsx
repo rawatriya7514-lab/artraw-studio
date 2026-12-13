@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Repeat2,
+  ServerCog,
   SkipBack,
   Sparkles,
   Square,
@@ -17,6 +18,7 @@ import { useDawStore } from '../store/useDawStore';
 import { TIME_SIGNATURES } from '../lib/constants';
 import { beatsPerBar, clamp, formatTimecode } from '../lib/format';
 import { IconButton, Range } from './ui/Controls';
+import { ServerSettingsModal } from './ServerSettingsModal';
 
 function Brand() {
   return (
@@ -277,8 +279,10 @@ function MasterVolume() {
 export function TopBar() {
   const aiOpen = useDawStore((state) => state.aiOpen);
   const toggleAi = useDawStore((state) => state.toggleAi);
+  const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
 
   return (
+    <>
     <header className="relative z-40 shrink-0 border-b border-white/[0.06] bg-ink-900/95 backdrop-blur-xl">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-20 left-10 h-40 w-80 rounded-full bg-accent/[0.055] blur-3xl" />
@@ -302,6 +306,16 @@ export function TopBar() {
             <Timecode />
           </div>
           <MasterVolume />
+          <button
+            type="button"
+            onClick={() => setServerSettingsOpen(true)}
+            aria-label="Backend server settings"
+            title="Server settings — offline or connect a Termux/remote server"
+            className="flex h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.035] px-2.5 text-white/55 transition-all duration-150 hover:border-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-900"
+          >
+            <ServerCog size={16} />
+            <span className="hidden text-[11px] font-semibold xl:inline">Server</span>
+          </button>
           <button
             type="button"
             onClick={toggleAi}
@@ -333,5 +347,7 @@ export function TopBar() {
         </div>
       </div>
     </header>
+    <ServerSettingsModal open={serverSettingsOpen} onClose={() => setServerSettingsOpen(false)} />
+    </>
   );
 }

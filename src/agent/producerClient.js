@@ -1,4 +1,5 @@
 import { useDawStore } from '../store/useDawStore';
+import { apiUrl, getServerMode } from '../lib/serverSettings';
 
 /**
  * Frontend half of the autonomous AI Music Producer.
@@ -78,8 +79,14 @@ export function getLastUndo() {
  * caller can fall back to local quick actions.
  */
 export async function runProducerCommand(prompt, { signal, executeRender = true, fileIds } = {}) {
+  const endpoint = apiUrl('/api/agent/command');
+  if (!endpoint) {
+    // Offline-first APK mode: no server configured — fail fast so callers
+    // use the built-in local producer responder instead of waiting on fetch.
+    throw new Error('Offline mode: no server configured (Settings → Server).');
+  }
   const before = clonePayload(projectPayload());
-  const res = await fetch('/api/agent/command', {
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -117,7 +124,7 @@ export async function undoLastProducerEdit() {
   const { before, undo } = lastUndo;
   try {
     if (undo?.mode === 'server_snapshot' && undo.endpoint) {
-      const res = await fetch(undo.endpoint, { method: 'POST' });
+      const res = await fetch(apiUrl(undo.endpoint) || undo.endpoint, { method: 'POST' });
       if (!res.ok) throw new Error(`Undo failed (${res.status}).`);
       const data = await res.json();
       applyProducerProject(data.project);
