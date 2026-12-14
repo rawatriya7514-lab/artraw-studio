@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "daw-mcp": {
+      "type": "local",
+      "command": [
+        "node",
+        "/data/data/com.termux/files/home/daw-frontend/daw-mcp/dist/index.js",
+        "--stdio"
+      ],
+      "environment": {
+        "DAW_PROJECT_PATH": "/data/data/com.termux/files/home/daw-frontend/daw-mcp/project.daw.json"
+      },
+      "enabled": true
+    }
+  }
+}

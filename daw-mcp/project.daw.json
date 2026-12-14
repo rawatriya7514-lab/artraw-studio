@@ -1,0 +1,594 @@
+{
+  "version": 1,
+  "name": "Untitled Session",
+  "bpm": 82,
+  "timeSignature": "4/4",
+  "beatsPerBar": 4,
+  "scale": "F# minor",
+  "master": {
+    "volume": 82
+  },
+  "transport": {
+    "action": "playing",
+    "loop": {
+      "enabled": true,
+      "startBar": 0,
+      "endBar": 16
+    }
+  },
+  "channels": [
+    {
+      "id": "ch-drum-1-w9yx",
+      "name": "Kick",
+      "instrument": "Drum",
+      "color": "#FF6B4A",
+      "mixer": {
+        "volume": 90,
+        "pan": 0,
+        "filterCutoff": 12000,
+        "reverbWet": 0,
+        "delayWet": 0
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          127,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          72,
+          0,
+          0,
+          112,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "ch-drum-1-6kex",
+      "name": "Snare",
+      "instrument": "Drum",
+      "color": "#FF6B4A",
+      "mixer": {
+        "volume": 84,
+        "pan": 0,
+        "filterCutoff": 18000,
+        "reverbWet": 14,
+        "delayWet": 0
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          0,
+          0,
+          0,
+          0,
+          115,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          122,
+          0,
+          0,
+          0
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "ch-drum-1-fjwm",
+      "name": "Hi-Hat",
+      "instrument": "Drum",
+      "color": "#FF6B4A",
+      "mixer": {
+        "volume": 62,
+        "pan": 8,
+        "filterCutoff": 14000,
+        "reverbWet": 0,
+        "delayWet": 0
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          98,
+          0,
+          70,
+          0,
+          0,
+          0,
+          58,
+          0,
+          84,
+          0,
+          66,
+          0,
+          0,
+          0,
+          70,
+          0
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "ch-drum-1-zqbv",
+      "name": "Perc",
+      "instrument": "Drum",
+      "color": "#FF6B4A",
+      "mixer": {
+        "volume": 78,
+        "pan": 0,
+        "filterCutoff": 18000,
+        "reverbWet": 0,
+        "delayWet": 0
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          0,
+          0,
+          0,
+          90,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          38,
+          0,
+          0
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "ch-pluck-1-rk81",
+      "name": "Pluck Lead",
+      "instrument": "Pluck",
+      "color": "#A78BFA",
+      "mixer": {
+        "volume": 70,
+        "pan": 12,
+        "filterCutoff": 18000,
+        "reverbWet": 16,
+        "delayWet": 22
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "notes": [
+        {
+          "pitch": 66,
+          "name": "F#4",
+          "startBeat": 0,
+          "durationBeats": 1,
+          "velocity": 95
+        },
+        {
+          "pitch": 69,
+          "name": "A4",
+          "startBeat": 2,
+          "durationBeats": 0.5,
+          "velocity": 86
+        },
+        {
+          "pitch": 73,
+          "name": "C#5",
+          "startBeat": 3.5,
+          "durationBeats": 1,
+          "velocity": 92
+        },
+        {
+          "pitch": 76,
+          "name": "E5",
+          "startBeat": 5,
+          "durationBeats": 2,
+          "velocity": 100
+        },
+        {
+          "pitch": 74,
+          "name": "D5",
+          "startBeat": 7,
+          "durationBeats": 1,
+          "velocity": 90
+        },
+        {
+          "pitch": 64,
+          "name": "E4",
+          "startBeat": 10,
+          "durationBeats": 1.5,
+          "velocity": 84
+        },
+        {
+          "pitch": 66,
+          "name": "F#4",
+          "startBeat": 11.5,
+          "durationBeats": 0.5,
+          "velocity": 90
+        },
+        {
+          "pitch": 61,
+          "name": "C#4",
+          "startBeat": 14,
+          "durationBeats": 1.5,
+          "velocity": 82
+        }
+      ]
+    },
+    {
+      "id": "ch-pad-1-foeh",
+      "name": "Warm Pad",
+      "instrument": "Pad",
+      "color": "#F472B6",
+      "mixer": {
+        "volume": 68,
+        "pan": 0,
+        "filterCutoff": 3200,
+        "reverbWet": 38,
+        "delayWet": 8
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "notes": [
+        {
+          "pitch": 42,
+          "name": "F#2",
+          "startBeat": 0,
+          "durationBeats": 4,
+          "velocity": 72
+        },
+        {
+          "pitch": 45,
+          "name": "A2",
+          "startBeat": 0,
+          "durationBeats": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 49,
+          "name": "C#3",
+          "startBeat": 0,
+          "durationBeats": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 52,
+          "name": "E3",
+          "startBeat": 0,
+          "durationBeats": 4,
+          "velocity": 70
+        },
+        {
+          "pitch": 38,
+          "name": "D2",
+          "startBeat": 4,
+          "durationBeats": 4,
+          "velocity": 70
+        },
+        {
+          "pitch": 42,
+          "name": "F#2",
+          "startBeat": 4,
+          "durationBeats": 4,
+          "velocity": 64
+        },
+        {
+          "pitch": 45,
+          "name": "A2",
+          "startBeat": 4,
+          "durationBeats": 4,
+          "velocity": 64
+        },
+        {
+          "pitch": 49,
+          "name": "C#3",
+          "startBeat": 4,
+          "durationBeats": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 33,
+          "name": "A1",
+          "startBeat": 8,
+          "durationBeats": 4,
+          "velocity": 68
+        },
+        {
+          "pitch": 37,
+          "name": "C#2",
+          "startBeat": 8,
+          "durationBeats": 4,
+          "velocity": 62
+        },
+        {
+          "pitch": 40,
+          "name": "E2",
+          "startBeat": 8,
+          "durationBeats": 4,
+          "velocity": 62
+        },
+        {
+          "pitch": 44,
+          "name": "G#2",
+          "startBeat": 8,
+          "durationBeats": 4,
+          "velocity": 64
+        },
+        {
+          "pitch": 40,
+          "name": "E2",
+          "startBeat": 12,
+          "durationBeats": 4,
+          "velocity": 74
+        },
+        {
+          "pitch": 44,
+          "name": "G#2",
+          "startBeat": 12,
+          "durationBeats": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 47,
+          "name": "B2",
+          "startBeat": 12,
+          "durationBeats": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 50,
+          "name": "D3",
+          "startBeat": 12,
+          "durationBeats": 4,
+          "velocity": 70
+        }
+      ]
+    },
+    {
+      "id": "ch-808-1-0owr",
+      "name": "Sub 808",
+      "instrument": "808",
+      "color": "#2DD4BF",
+      "mixer": {
+        "volume": 88,
+        "pan": 0,
+        "filterCutoff": 900,
+        "reverbWet": 0,
+        "delayWet": 0
+      },
+      "pattern": {
+        "length": 16,
+        "steps": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "notes": [
+        {
+          "pitch": 30,
+          "name": "F#1",
+          "startBeat": 0,
+          "durationBeats": 1.5,
+          "velocity": 115
+        },
+        {
+          "pitch": 30,
+          "name": "F#1",
+          "startBeat": 3.5,
+          "durationBeats": 1,
+          "velocity": 102
+        },
+        {
+          "pitch": 38,
+          "name": "D2",
+          "startBeat": 4,
+          "durationBeats": 2,
+          "velocity": 110
+        },
+        {
+          "pitch": 33,
+          "name": "A1",
+          "startBeat": 8,
+          "durationBeats": 1.5,
+          "velocity": 108
+        },
+        {
+          "pitch": 40,
+          "name": "E2",
+          "startBeat": 12,
+          "durationBeats": 2,
+          "velocity": 112
+        },
+        {
+          "pitch": 40,
+          "name": "E2",
+          "startBeat": 14.5,
+          "durationBeats": 1,
+          "velocity": 98
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "id": "clip-986ff940",
+      "channelId": "ch-pad-1-foeh",
+      "section": "Intro",
+      "startBar": 0,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-aebd01bf",
+      "channelId": "ch-pluck-1-rk81",
+      "section": "Intro",
+      "startBar": 0,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-9e564b3e",
+      "channelId": "ch-drum-1-w9yx",
+      "section": "Verse",
+      "startBar": 4,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-deb2b91a",
+      "channelId": "ch-drum-1-6kex",
+      "section": "Verse",
+      "startBar": 4,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-5de2f9e3",
+      "channelId": "ch-drum-1-fjwm",
+      "section": "Verse",
+      "startBar": 4,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-bfa6e5a8",
+      "channelId": "ch-808-1-0owr",
+      "section": "Verse",
+      "startBar": 4,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-48858835",
+      "channelId": "ch-pad-1-foeh",
+      "section": "Verse",
+      "startBar": 4,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-b89fefe9",
+      "channelId": "ch-drum-1-w9yx",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-da3eea6e",
+      "channelId": "ch-drum-1-6kex",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-5a8ec367",
+      "channelId": "ch-drum-1-fjwm",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-0d1e2aad",
+      "channelId": "ch-drum-1-zqbv",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-b20462c2",
+      "channelId": "ch-808-1-0owr",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-c126f26b",
+      "channelId": "ch-pad-1-foeh",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-1c98d5c3",
+      "channelId": "ch-pluck-1-rk81",
+      "section": "Drop",
+      "startBar": 8,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-ecea5760",
+      "channelId": "ch-pad-1-foeh",
+      "section": "Outro",
+      "startBar": 12,
+      "lengthBars": 4
+    },
+    {
+      "id": "clip-8a7cfc32",
+      "channelId": "ch-pluck-1-rk81",
+      "section": "Outro",
+      "startBar": 12,
+      "lengthBars": 4
+    }
+  ],
+  "updatedAt": "2026-12-14T02:59:15.014Z"
+}
