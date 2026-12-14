@@ -1,0 +1,26 @@
+{
+  "name": "artraw-mcp-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AI-native DAW MCP server — lets agents compose beats, melodies and mixes for Artraw Studio (ProjectState store + WebSocket live sync).",
+  "scripts": {
+    "build": "node ./node_modules/typescript/bin/tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "start:stdio": "node dist/index.js --stdio",
+    "dev": "node ./node_modules/typescript/bin/tsc -p tsconfig.json --watch",
+    "test:compose": "node scripts/compose-test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^4.21.2",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.8.0"
+  }
+}
