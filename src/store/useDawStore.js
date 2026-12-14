@@ -271,6 +271,9 @@ export const useDawStore = create((set, get) => ({
   pitchLock: true,
   lastTake: null,
   engineStatus: { message: 'Audio engine ready', tone: 'idle' },
+  // Live MCP/WebSocket bridge status: 'live' | 'connecting' | 'offline'
+  mcpStatus: 'offline',
+  keyScale: null,
   // Project / workspace (BandLab + FL Studio shell)
   projectName: 'Midnight Drive',
   browserOpen: true,

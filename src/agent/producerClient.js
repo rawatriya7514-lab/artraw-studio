@@ -66,6 +66,8 @@ export function applyProducerProject(next) {
       selectedClipId: next.selectedClipId ?? state.selectedClipId,
       tracks,
       clips,
+      ...(next.seqPattern ? { seqPattern: next.seqPattern } : {}),
+      ...(next.keyScale !== undefined ? { keyScale: next.keyScale } : {}),
     };
   });
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { loadConfig } from './config.js';
 import { createApp } from './app.js';
+import { startWsBridge } from './websocket/bridge.js';
 
 const execFileAsync = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,8 +44,13 @@ const main = async () => {
     console.log(`[artraw] AI: ${config.llm.provider} (rules fallback always on)`);
   });
 
+  // Live browser ↔ MCP/agent sync bridge (ws://localhost:8765 by default).
+  const wsPort = Number(process.env.WS_PORT) || 8765;
+  const wsServer = startWsBridge({ port: wsPort, host: config.host === '0.0.0.0' ? '0.0.0.0' : config.host });
+
   const shutdown = (signal) => {
     console.log(`[artraw] ${signal}, closing server…`);
+    try { wsServer.close(); } catch { /* noop */ }
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 5000).unref();
   };

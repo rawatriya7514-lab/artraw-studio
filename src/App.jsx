@@ -11,6 +11,7 @@ import { BrowserPanel } from './components/BrowserPanel';
 import { UpdateNotifier } from './components/UpdateNotifier';
 import { CURRENT_VERSION } from './lib/updateCheck';
 import { handleAuthDeepLink, handleAuthRedirectOnLoad } from './lib/auth';
+import { startWsBridge } from './lib/wsBridge';
 
 function StatusBar() {
   const [serverTick, setServerTick] = useState(0);
@@ -79,6 +80,11 @@ function StatusBar() {
 
 export default function App() {
   const playing = useDawStore((state) => state.transport.playing);
+
+  // Live MCP/agent sync bridge (ws://localhost:8765). No-op safe offline.
+  useEffect(() => {
+    startWsBridge();
+  }, []);
 
   // Google sign-in returns: web ?auth_token=… on load, and in the APK the
   // artrawstudio://auth deep link fired by the system-browser OAuth flow.

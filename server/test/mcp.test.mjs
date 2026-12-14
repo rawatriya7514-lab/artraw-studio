@@ -132,7 +132,7 @@ after(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test('discovery: MCP exposes all 6 tools and both DAW resources', async () => {
+test('discovery: MCP exposes all 15 tools (6 producer + 9 spec) and both DAW resources', async () => {
   const { client, close } = await connectInMemory();
   try {
     const { tools } = await client.listTools();
@@ -141,7 +141,10 @@ test('discovery: MCP exposes all 6 tools and both DAW resources', async () => {
       Object.keys(byName).sort(),
       [
         'adjust_track_mix', 'align_and_sync', 'apply_fx_preset',
-        'import_audio_to_track', 'render_final_track', 'run_producer_prompt',
+        'arrange_clip_on_timeline', 'control_transport', 'create_track_or_channel',
+        'export_project_json', 'get_project_state', 'import_audio_to_track',
+        'render_final_track', 'run_producer_prompt', 'set_project_settings',
+        'update_mixer', 'write_midi_notes', 'write_step_pattern',
       ],
     );
     const importProps = byName.import_audio_to_track.inputSchema.properties;
@@ -232,6 +235,104 @@ test('tools execute and persist: adjust mix (dB law), FX preset, sync, render', 
     assert.equal(state.bpm, 124);
     assert.equal(state.renderRequest.format, 'wav');
     assert.ok(Math.abs(state.tracks.find((t) => t.id === 'trk-drums').volume - 53.8) < 0.2);
+  } finally {
+    await close();
+  }
+});
+
+test('spec tools: settings, create track, step pattern, MIDI notes, arrange, mixer, transport', async () => {
+  const { client, close } = await connectInMemory();
+  try {
+    const settings = parseToolText(await client.callTool({
+      name: 'set_project_settings',
+      arguments: { project_id: projectId, bpm: 140, timeSignature: '3/4', keyScale: 'A minor' },
+    }));
+    assert.equal(settings.ok, true, JSON.stringify(settings));
+    assert.equal(settings.project.bpm, 140);
+    assert.equal(settings.project.timeSignature, '3/4');
+
+    const created = parseToolText(await client.callTool({
+      name: 'create_track_or_channel',
+      arguments: { project_id: projectId, name: 'Sub Bass', instrumentType: 'bass' },
+    }));
+    assert.equal(created.ok, true, JSON.stringify(created));
+    const bassTrack = created.project.tracks.find((t) => t.name.startsWith('Sub Bass'));
+    assert.ok(bassTrack, 'new bass track created');
+
+    const pattern = parseToolText(await client.callTool({
+      name: 'write_step_pattern',
+      arguments: {
+        project_id: projectId, channelId: 'kick',
+        steps: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+        velocities: [127, 100, 100, 100, 110, 100, 100, 100, 127, 100, 100, 100, 110, 100, 100, 100],
+      },
+    }));
+    assert.equal(pattern.ok, true, JSON.stringify(pattern));
+    assert.deepEqual(pattern.steps, [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+
+    const notes = parseToolText(await client.callTool({
+      name: 'write_midi_notes',
+      arguments: {
+        project_id: projectId, channelId: 'trk-lead',
+        notes: [
+          { pitch: 60, startTime: 0, duration: 2, velocity: 100 },
+          { pitch: 64, startTime: 2, duration: 2, velocity: 90 },
+          { pitch: 67, startTime: 4, duration: 4, velocity: 110 },
+        ],
+      },
+    }));
+    assert.equal(notes.ok, true, JSON.stringify(notes));
+    assert.equal(notes.notes.length, 3);
+    assert.equal(notes.notes[0].pitch, 60);
+    assert.equal(notes.notes[2].velocity, 110);
+
+    const arranged = parseToolText(await client.callTool({
+      name: 'arrange_clip_on_timeline',
+      arguments: { project_id: projectId, trackId: 'trk-lead', startBar: 2, lengthBars: 2 },
+    }));
+    assert.equal(arranged.ok, true, JSON.stringify(arranged));
+    // 3/4 meter ⇒ 3 beats/bar ⇒ bar 2 starts at beat 6, 2 bars = 6 beats.
+    assert.equal(arranged.start, 6);
+    assert.equal(arranged.length, 6);
+
+    const mixer = parseToolText(await client.callTool({
+      name: 'update_mixer',
+      arguments: { project_id: projectId, channelId: 'trk-lead', volumeDb: -3, pan: 15, reverbWet: 25 },
+    }));
+    assert.equal(mixer.ok, true, JSON.stringify(mixer));
+    const leadTrack = mixer.project.tracks.find((t) => t.id === 'trk-lead');
+    assert.equal(leadTrack.pan, 15);
+    assert.equal(leadTrack.fx.reverb.mix, 25);
+    assert.equal(leadTrack.fx.reverb.on, true);
+
+    const transport = parseToolText(await client.callTool({
+      name: 'control_transport',
+      arguments: { project_id: projectId, action: 'play' },
+    }));
+    assert.equal(transport.ok, true, JSON.stringify(transport));
+
+    const state = parseToolText(await client.callTool({
+      name: 'get_project_state',
+      arguments: { project_id: projectId },
+    }));
+    assert.equal(state.ok, true, JSON.stringify(state));
+    assert.equal(state.project.keyScale, 'A minor');
+    assert.equal(state.project.seqPattern.kick.filter(Boolean).length, 4);
+    assert.ok(state.project.clips.some((c) => (c.notes || []).length === 3), 'MIDI notes persisted');
+
+    const exported = parseToolText(await client.callTool({
+      name: 'export_project_json',
+      arguments: { project_id: projectId },
+    }));
+    assert.equal(exported.ok, true, JSON.stringify(exported));
+    assert.ok(exported.snapshot && exported.snapshot.kind === 'artraw-project');
+
+    // Restore the tempo/meter earlier tests established (shared project).
+    const restored = parseToolText(await client.callTool({
+      name: 'set_project_settings',
+      arguments: { project_id: projectId, bpm: 124, timeSignature: '4/4' },
+    }));
+    assert.equal(restored.ok, true, JSON.stringify(restored));
   } finally {
     await close();
   }
@@ -343,7 +444,7 @@ test('Streamable HTTP transport: POST /mcp serves an MCP session', async () => {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 15);
 
     const result = parseToolText(await client.callTool({
       name: 'adjust_track_mix',

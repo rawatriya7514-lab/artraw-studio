@@ -52,6 +52,24 @@ function Brand() {
   );
 }
 
+function McpStatusBadge() {
+  const mcpStatus = useDawStore((state) => state.mcpStatus);
+  const config = {
+    live: { dot: 'bg-mint', text: 'text-mint', label: 'MCP Live', title: 'MCP bridge connected (ws://localhost:8765) — agent changes sync live' },
+    connecting: { dot: 'bg-amber-300 animate-pulse-soft', text: 'text-amber-300', label: 'MCP…', title: 'Connecting to the MCP WebSocket bridge…' },
+    offline: { dot: 'bg-white/25', text: 'text-white/40', label: 'MCP Off', title: 'MCP bridge offline — start the server (npm run server) for live agent sync' },
+  }[mcpStatus] || { dot: 'bg-white/25', text: 'text-white/40', label: 'MCP Off', title: '' };
+  return (
+    <span
+      title={config.title}
+      className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.035] px-2.5"
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${config.dot}`} />
+      <span className={`hidden text-[11px] font-semibold xl:inline ${config.text}`}>{config.label}</span>
+    </span>
+  );
+}
+
 function ProjectBadge() {
   const projectName = useDawStore((state) => state.projectName);
   const setProjectName = useDawStore((state) => state.setProjectName);
@@ -601,6 +619,7 @@ export function TopBar() {
               <CircleHelp size={15} />
             </IconButton>
           </div>
+          <McpStatusBadge />
           <AuthButton onOpenServerSettings={() => setServerSettingsOpen(true)} />
           <button
             type="button"

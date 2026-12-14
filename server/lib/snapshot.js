@@ -96,6 +96,12 @@ export function serializeProject(project, { title = 'Untitled Project', userId =
         offsetSeconds: beatsToSeconds(offsetBeats, bpm),
         durationSeconds: beatsToSeconds(lengthBeats, bpm),
         peaks: normalizePeaks(clip.peaks),
+        notes: Array.isArray(clip.notes) ? clip.notes.map((n) => ({
+          pitch: Math.round(num(n.pitch, 60)),
+          step: Math.round(num(n.step ?? n.startStep ?? 0, 0)),
+          duration: Math.round(num(n.duration ?? 1, 1)),
+          velocity: Math.round(Math.min(127, Math.max(1, num(n.velocity ?? 100, 100)))),
+        })) : undefined,
       };
     });
 
@@ -119,6 +125,9 @@ export function serializeProject(project, { title = 'Untitled Project', userId =
     selectedClipId: project.selectedClipId || null,
     tracks,
     clips,
+    ...(project.seqPattern && typeof project.seqPattern === 'object' ? { seqPattern: project.seqPattern } : {}),
+    ...(project.seqVelocities && typeof project.seqVelocities === 'object' ? { seqVelocities: project.seqVelocities } : {}),
+    ...(project.keyScale ? { keyScale: String(project.keyScale).slice(0, 40) } : {}),
     // Producer-agent project metadata (sidechain routing record, pending
     // render request) rides along so sqlite round-trips stay lossless.
     ...(project.sidechain && typeof project.sidechain === 'object' ? { sidechain: project.sidechain } : {}),
@@ -157,6 +166,7 @@ export function snapshotToProject(snapshot) {
     sourceBpm: clip.sourceBpm ?? undefined,
     fileUrl: clip.fileUrl || undefined,
     peaks: clip.peaks ?? null,
+    notes: Array.isArray(clip.notes) ? clip.notes : undefined,
     bufferId: null,
     hasAudio: Boolean(clip.fileUrl),
   }));
@@ -178,6 +188,9 @@ export function snapshotToProject(snapshot) {
     selectedClipId: snapshot.selectedClipId || null,
     tracks,
     clips,
+    ...(snapshot.seqPattern && typeof snapshot.seqPattern === 'object' ? { seqPattern: snapshot.seqPattern } : {}),
+    ...(snapshot.seqVelocities && typeof snapshot.seqVelocities === 'object' ? { seqVelocities: snapshot.seqVelocities } : {}),
+    ...(snapshot.keyScale ? { keyScale: String(snapshot.keyScale).slice(0, 40) } : {}),
     ...(snapshot.sidechain && typeof snapshot.sidechain === 'object' ? { sidechain: snapshot.sidechain } : {}),
     ...(snapshot.renderRequest && typeof snapshot.renderRequest === 'object'
       ? { renderRequest: snapshot.renderRequest }
@@ -203,24 +216,31 @@ export function dbRowToSnapshot(row) {
       armed: Boolean(track.isArmed),
       fx: normalizeFx(safeParse(track.fxChainJson) || {}),
     }));
+  const extrasClipsById = new Map(
+    (extras?.clips || []).map((c) => [String(c.clientId), c]),
+  );
   const clips = (row.tracks || []).flatMap((track) =>
-    (track.clips || []).map((clip) => ({
-      clientId: clip.clientId,
-      trackClientId: track.clientId,
-      name: clip.name,
-      fileUrl: clip.fileUrl || null,
-      kind: clip.kind,
-      seed: clip.seed ?? null,
-      sourceBpm: clip.sourceBpm ?? null,
-      startBeats: clip.startBeats,
-      lengthBeats: clip.lengthBeats,
-      offsetBeats: clip.offsetBeats,
-      sourceLengthBeats: clip.sourceLengthBeats,
-      startSeconds: clip.startTimeSeconds,
-      offsetSeconds: clip.offsetSeconds,
-      durationSeconds: clip.durationSeconds,
-      peaks: clip.waveformPeaksJson ? normalizePeaks(safeParse(clip.waveformPeaksJson)) : null,
-    })),
+    (track.clips || []).map((clip) => {
+      const extra = extrasClipsById.get(String(clip.clientId));
+      return {
+        clientId: clip.clientId,
+        trackClientId: track.clientId,
+        name: clip.name,
+        fileUrl: clip.fileUrl || null,
+        kind: clip.kind,
+        seed: clip.seed ?? null,
+        sourceBpm: clip.sourceBpm ?? null,
+        startBeats: clip.startBeats,
+        lengthBeats: clip.lengthBeats,
+        offsetBeats: clip.offsetBeats,
+        sourceLengthBeats: clip.sourceLengthBeats,
+        startSeconds: clip.startTimeSeconds,
+        offsetSeconds: clip.offsetSeconds,
+        durationSeconds: clip.durationSeconds,
+        peaks: clip.waveformPeaksJson ? normalizePeaks(safeParse(clip.waveformPeaksJson)) : null,
+        ...(extra?.notes ? { notes: extra.notes } : {}),
+      };
+    }),
   );
   return {
     version: SNAPSHOT_VERSION,
@@ -239,6 +259,9 @@ export function dbRowToSnapshot(row) {
     selectedClipId: extras?.selectedClipId || null,
     tracks,
     clips,
+    ...(extras?.seqPattern && typeof extras.seqPattern === 'object' ? { seqPattern: extras.seqPattern } : {}),
+    ...(extras?.seqVelocities && typeof extras.seqVelocities === 'object' ? { seqVelocities: extras.seqVelocities } : {}),
+    ...(extras?.keyScale ? { keyScale: String(extras.keyScale).slice(0, 40) } : {}),
     ...(extras?.sidechain && typeof extras.sidechain === 'object' ? { sidechain: extras.sidechain } : {}),
     ...(extras?.renderRequest && typeof extras.renderRequest === 'object'
       ? { renderRequest: extras.renderRequest }

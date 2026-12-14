@@ -1,0 +1,63 @@
+{
+  "$comment": "Artraw Studio MCP — copy the block for your client into its config. Local stdio server: node server/mcp/server.js (run from the repo root). Remote/streamable HTTP: http://127.0.0.1:8787/mcp (SSE legacy: /mcp/sse). Live browser sync rides ws://localhost:8765.",
+  "claude-desktop": {
+    "mcpServers": {
+      "artraw-studio": {
+        "command": "node",
+        "args": ["server/mcp/server.js"],
+        "cwd": "/absolute/path/to/artraw-studio",
+        "env": {
+          "STORAGE_DRIVER": "sqlite"
+        }
+      }
+    }
+  },
+  "claude-code": {
+    "mcpServers": {
+      "artraw-studio": {
+        "command": "node",
+        "args": ["server/mcp/server.js"],
+        "env": {
+          "STORAGE_DRIVER": "sqlite"
+        }
+      }
+    }
+  },
+  "opencode": {
+    "$schema": "https://opencode.ai/config.json",
+    "mcp": {
+      "artraw-studio": {
+        "type": "local",
+        "command": ["node", "server/mcp/server.js"],
+        "environment": {
+          "STORAGE_DRIVER": "sqlite",
+          "LLM_PROVIDER": "auto"
+        },
+        "enabled": true
+      }
+    }
+  },
+  "codex": {
+    "mcp_servers": {
+      "artraw-studio": {
+        "command": "node",
+        "args": ["server/mcp/server.js"],
+        "env": {
+          "STORAGE_DRIVER": "sqlite"
+        },
+        "tool_timeout_sec": 120
+      }
+    }
+  },
+  "antigravity": {
+    "mcpServers": {
+      "artraw-studio": {
+        "command": "node",
+        "args": ["server/mcp/server.js"],
+        "env": {
+          "STORAGE_DRIVER": "sqlite"
+        }
+      }
+    }
+  }
+}

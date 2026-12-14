@@ -50,6 +50,7 @@ import { dbRowToProject } from '../lib/snapshot.js';
 import { ensureDirs, probeAudio, readJson } from '../lib/files.js';
 import { getProject, listProjects, saveProject } from '../lib/projects.js';
 import { badRequest } from '../lib/errors.js';
+import { broadcastProjectUpdate } from '../websocket/bridge.js';
 
 export const MCP_SERVER_NAME = 'artraw-studio';
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -115,6 +116,8 @@ async function saveStoredProject(config, id, project, { prompt, actions = [], be
   } else {
     await saveProject(config, id, { project });
   }
+  // Live browser sync (no-op when the WS bridge has no clients).
+  try { broadcastProjectUpdate(id, project, 'mcp'); } catch { /* bridge down */ }
   return historyId;
 }
 
@@ -376,6 +379,47 @@ async function runProducerPrompt(config, { project_id, prompt, file_path_or_url 
   }
 }
 
+// ——— DAW-direct tool helpers (step sequencer / piano roll / transport) ———
+
+const SEQ_CHANNEL_IDS = ['kick', 'snare', 'clap', 'hat', 'ohat', 'crash', 'bass', 'keys', 'pluck'];
+
+const findTrackByRef = (project, ref) =>
+  (project?.tracks || []).find((t) => t.id === ref)
+  || (project?.tracks || []).find((t) => String(t.name || '').toLowerCase() === String(ref || '').toLowerCase())
+  || null;
+
+async function runDirectProjectTool(config, { project_id, tool, mutate, promptLabel }) {
+  try {
+    const { id, project } = await loadStoredProject(config, project_id);
+    const before = structuredClone(project);
+    const result = mutate(project) || {};
+    const actions = result.actions || [];
+    let historyId = null;
+    let saved = false;
+    if (actions.length > 0) {
+      historyId = await saveStoredProject(config, id, project, {
+        prompt: promptLabel || `MCP ${tool}`,
+        actions,
+        beforeProject: before,
+      });
+      saved = true;
+    }
+    return toolResult({
+      ok: actions.length > 0,
+      project_id: id,
+      tool,
+      saved,
+      ...(historyId ? { historyId } : {}),
+      ...(result.summary ? { summary: result.summary } : {}),
+      ...(result.extra || {}),
+      actions,
+      project: projectStateView(id, project),
+    });
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 // ——— MCP server factory ———
 
 export function createMcpServer(config) {
@@ -580,6 +624,421 @@ export function createMcpServer(config) {
       },
     },
     async (args) => runProducerPrompt(config, args),
+  );
+
+  // ——— Spec tools: project settings / channels / sequencer / timeline / transport ———
+
+  server.registerTool(
+    'set_project_settings',
+    {
+      title: 'Set project settings',
+      description:
+        'Set project tempo, meter and key/scale. bpm 40–300; timeSignature like "4/4" or "3/4"; ' +
+        'keyScale like "C major", "A minor", "G# minor" (stored on the project for the piano roll).',
+      inputSchema: {
+        project_id: projectIdSchema,
+        bpm: z.number().min(40).max(300).optional(),
+        timeSignature: z.string().min(3).max(7).optional().describe('e.g. "4/4", "3/4", "6/8"'),
+        keyScale: z.string().max(40).optional().describe('e.g. "C major", "A minor"'),
+      },
+    },
+    async (args) => runDirectProjectTool(config, {
+      project_id: args.project_id,
+      tool: 'set_project_settings',
+      promptLabel: `MCP set_project_settings bpm=${args.bpm} sig=${args.timeSignature} key=${args.keyScale}`,
+      mutate: (project) => {
+        const actions = [];
+        project.transport = project.transport || {};
+        if (args.bpm !== undefined) {
+          project.transport.bpm = Math.round(Number(args.bpm) * 10) / 10;
+          actions.push({ type: 'set_bpm', bpm: project.transport.bpm });
+        }
+        if (args.timeSignature !== undefined && /^\d{1,2}\/\d{1,2}$/.test(args.timeSignature)) {
+          project.transport.timeSignature = args.timeSignature;
+          actions.push({ type: 'set_time_signature', timeSignature: args.timeSignature });
+        }
+        if (args.keyScale !== undefined) {
+          project.keyScale = String(args.keyScale).slice(0, 40);
+          actions.push({ type: 'set_key_scale', keyScale: project.keyScale });
+        }
+        return {
+          actions,
+          summary: actions.map((a) => a.type === 'set_bpm' ? `BPM ${a.bpm}` : a.type === 'set_time_signature' ? `Meter ${a.timeSignature}` : `Key ${a.keyScale}`).join('; '),
+        };
+      },
+    }),
+  );
+
+  server.registerTool(
+    'create_track_or_channel',
+    {
+      title: 'Create track or channel',
+      description:
+        'Create a new track/channel in a saved project. instrumentType maps: synth|sampler → audio track, ' +
+        'drum → midi (drum) track, bass → audio track. Returns the new track id/name.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        name: z.string().min(1).max(80),
+        instrumentType: z.enum(['synth', 'drum', 'bass', 'sampler']),
+      },
+    },
+    async (args) => runSingleProducerTool(config, {
+      project_id: args.project_id,
+      tool: 'add_track',
+      args: {
+        type: args.instrumentType === 'drum' ? 'midi' : 'audio',
+        label: args.name,
+        instrumentType: args.instrumentType,
+      },
+      promptLabel: `MCP create_track_or_channel: ${args.name} (${args.instrumentType})`,
+    }),
+  );
+
+  server.registerTool(
+    'write_step_pattern',
+    {
+      title: 'Write step pattern',
+      description:
+        'Write a 16-step pattern for a Channel Rack channel (kick|snare|clap|hat|ohat|crash|bass|keys|pluck). ' +
+        'steps: array of 16 values (0/1 or true/false) or {step, on} entries; velocities: optional array of 16 velocity values 1–127.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        channelId: z.enum(SEQ_CHANNEL_IDS),
+        steps: z.array(z.union([z.number(), z.boolean(), z.object({ step: z.number(), on: z.boolean().optional(), velocity: z.number().optional() })])).min(1).max(64),
+        velocities: z.array(z.number().min(1).max(127)).max(64).optional(),
+      },
+    },
+    async (args) => runDirectProjectTool(config, {
+      project_id: args.project_id,
+      tool: 'write_step_pattern',
+      promptLabel: `MCP write_step_pattern: ${args.channelId}`,
+      mutate: (project) => {
+        project.seqPattern = project.seqPattern && typeof project.seqPattern === 'object' ? project.seqPattern : {};
+        const row = Array.isArray(project.seqPattern[args.channelId]) ? [...project.seqPattern[args.channelId]] : Array(16).fill(0);
+        while (row.length < 16) row.push(0);
+        const isEntry = (v) => v && typeof v === 'object';
+        if (args.steps.every(isEntry)) {
+          for (const entry of args.steps) {
+            const idx = Math.round(Number(entry.step));
+            if (idx >= 0 && idx < 16) row[idx] = entry.on === false ? 0 : 1;
+          }
+        } else {
+          args.steps.slice(0, 16).forEach((v, i) => { row[i] = v === true || v === 1 ? 1 : 0; });
+        }
+        project.seqPattern[args.channelId] = row.slice(0, 16);
+        let velocityRow = null;
+        if (Array.isArray(args.velocities) && args.velocities.length) {
+          velocityRow = Array(16).fill(100);
+          args.velocities.slice(0, 16).forEach((v, i) => { velocityRow[i] = Math.round(Number(v)); });
+          project.seqVelocities = { ...(project.seqVelocities || {}), [args.channelId]: velocityRow };
+        }
+        const hits = project.seqPattern[args.channelId].filter(Boolean).length;
+        return {
+          actions: [{ type: 'write_step_pattern', channelId: args.channelId, hits }],
+          summary: `${args.channelId}: ${hits}/16 steps on${velocityRow ? ' (velocities set)' : ''}.`,
+          extra: { channelId: args.channelId, steps: project.seqPattern[args.channelId], ...(velocityRow ? { velocities: velocityRow } : {}) },
+        };
+      },
+    }),
+  );
+
+  server.registerTool(
+    'write_midi_notes',
+    {
+      title: 'Write MIDI notes',
+      description:
+        'Write notes to a track\u2019s clip (piano roll). channelId/trackId: track id or exact name. ' +
+        'notes: [{pitch (MIDI 0–127), startTime (beats from clip start), duration (beats), velocity (1–127)}]. ' +
+        'Creates a MIDI clip on the track when none exists.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        channelId: z.string().min(1),
+        notes: z.array(z.object({
+          pitch: z.number().min(0).max(127),
+          startTime: z.number().min(0).max(4096),
+          duration: z.number().min(0.05).max(64).optional(),
+          velocity: z.number().min(1).max(127).optional(),
+        })).max(512),
+        clipId: z.string().optional(),
+        replace: z.boolean().optional().describe('Replace existing notes instead of merging (default true)'),
+      },
+    },
+    async (args) => runDirectProjectTool(config, {
+      project_id: args.project_id,
+      tool: 'write_midi_notes',
+      promptLabel: `MCP write_midi_notes: ${args.channelId} (${args.notes.length} notes)`,
+      mutate: (project) => {
+        const track = findTrackByRef(project, args.channelId);
+        if (!track) throw badRequest(`Unknown channel/track "${args.channelId}".`);
+        let clip = args.clipId
+          ? (project.clips || []).find((c) => c.id === args.clipId && c.trackId === track.id)
+          : (project.clips || []).find((c) => c.trackId === track.id && (c.kind === 'midi' || track.type === 'midi'));
+        if (!clip) {
+          clip = {
+            id: `clip-${crypto.randomUUID()}`,
+            trackId: track.id,
+            name: track.name,
+            start: 0,
+            length: 16,
+            offset: 0,
+            sourceLength: 16,
+            kind: 'midi',
+            sourceBpm: project.transport?.bpm || 120,
+            notes: [],
+          };
+          project.clips = [...(project.clips || []), clip];
+        }
+        const incoming = args.notes.map((n) => ({
+          pitch: Math.round(Number(n.pitch)),
+          step: Math.floor(Number(n.startTime)),
+          duration: Math.max(1, Math.round(Number(n.duration ?? 1))),
+          velocity: Math.round(Math.min(127, Math.max(1, Number(n.velocity ?? 100)))),
+        }));
+        const merged = args.replace === false
+          ? [...(clip.notes || []), ...incoming]
+          : incoming;
+        // Dedupe by (step, pitch), last wins.
+        const byKey = new Map();
+        for (const n of merged) byKey.set(`${n.step}:${n.pitch}`, n);
+        clip.notes = [...byKey.values()].sort((a, b) => a.step - b.step || a.pitch - b.pitch);
+        return {
+          actions: [{ type: 'write_midi_notes', trackId: track.id, clipId: clip.id, noteCount: clip.notes.length }],
+          summary: `${track.name}: ${clip.notes.length} note(s) written to clip "${clip.name}".`,
+          extra: { trackId: track.id, clipId: clip.id, notes: clip.notes },
+        };
+      },
+    }),
+  );
+
+  server.registerTool(
+    'arrange_clip_on_timeline',
+    {
+      title: 'Arrange clip on timeline',
+      description:
+        'Place a clip (pattern) on the timeline. trackId: track id or exact name. ' +
+        'startBar/lengthBars are in bars (converted with the project time signature). ' +
+        'patternId optionally names the pattern/clip to copy from.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        trackId: z.string().min(1),
+        patternId: z.string().optional(),
+        startBar: z.number().min(0).max(4096),
+        lengthBars: z.number().min(0.25).max(4096).optional(),
+      },
+    },
+    async (args) => runDirectProjectTool(config, {
+      project_id: args.project_id,
+      tool: 'arrange_clip_on_timeline',
+      promptLabel: `MCP arrange_clip_on_timeline: ${args.trackId} @ bar ${args.startBar}`,
+      mutate: (project) => {
+        const track = findTrackByRef(project, args.trackId);
+        if (!track) throw badRequest(`Unknown track "${args.trackId}".`);
+        const sig = String(project.transport?.timeSignature || '4/4');
+        const beatsPerBarNum = Number(sig.split('/')[0]) || 4;
+        const start = Math.round(Number(args.startBar) * beatsPerBarNum * 100) / 100;
+        const length = Math.round(Number(args.lengthBars ?? 4) * beatsPerBarNum * 100) / 100;
+        const source = args.patternId
+          ? (project.clips || []).find((c) => c.id === args.patternId) || (project.clips || []).find((c) => String(c.name || '').toLowerCase() === String(args.patternId).toLowerCase())
+          : null;
+        const clip = {
+          id: `clip-${crypto.randomUUID()}`,
+          trackId: track.id,
+          name: source?.name || args.patternId || `${track.name} Pattern`,
+          start,
+          length,
+          offset: 0,
+          sourceLength: length,
+          kind: source?.kind || (track.type === 'midi' ? 'midi' : 'audio'),
+          sourceBpm: source?.sourceBpm ?? project.transport?.bpm ?? 120,
+          fileUrl: source?.fileUrl || null,
+          peaks: source?.peaks ?? null,
+          ...(source?.notes ? { notes: source.notes.map((n) => ({ ...n })) } : {}),
+          bufferId: null,
+          hasAudio: Boolean(source?.fileUrl),
+        };
+        project.clips = [...(project.clips || []), clip];
+        project.selectedClipId = clip.id;
+        return {
+          actions: [{ type: 'add_clip', trackId: track.id, clipId: clip.id, start, length }],
+          summary: `Clip "${clip.name}" placed on "${track.name}" at bar ${args.startBar} (${length} beats).`,
+          extra: { clipId: clip.id, trackId: track.id, start, length },
+        };
+      },
+    }),
+  );
+
+  server.registerTool(
+    'update_mixer',
+    {
+      title: 'Update mixer channel',
+      description:
+        'Update a mixer channel: volumeDb (relative dB, engine law (fader/76)^2) or volumeDM (absolute 0–100), ' +
+        'pan −50…50, mute, solo, reverbWet (% wet 0–100, enables the reverb send).',
+      inputSchema: {
+        project_id: projectIdSchema,
+        channelId: z.string().min(1),
+        volumeDb: z.number().min(-24).max(12).optional(),
+        volumeDM: z.number().min(0).max(100).optional().describe('Absolute fader 0–100 (alternative to volumeDb)'),
+        pan: z.number().min(-50).max(50).optional(),
+        mute: z.boolean().optional(),
+        solo: z.boolean().optional(),
+        reverbWet: z.number().min(0).max(100).optional(),
+      },
+    },
+    async (args) => {
+      // Reuse the producer executor: adjust_track_mix for level/pan/mute/solo,
+      // apply_fx_preset for the reverb wet send. Both persist + history.
+      const calls = [];
+      const mixArgs = { track_id: args.channelId };
+      if (args.volumeDb !== undefined) mixArgs.volume_db = args.volumeDb;
+      if (args.volumeDM !== undefined) mixArgs.volume = args.volumeDM;
+      if (args.pan !== undefined) mixArgs.pan = args.pan;
+      if (args.mute !== undefined) mixArgs.mute = args.mute;
+      if (args.solo !== undefined) mixArgs.solo = args.solo;
+      if (Object.keys(mixArgs).length > 1) calls.push({ tool: 'adjust_track_mix', args: mixArgs });
+      if (args.reverbWet !== undefined) {
+        calls.push({ tool: 'apply_fx_preset', args: { track_id: args.channelId, reverb_mix: args.reverbWet } });
+      }
+      if (!calls.length) return toolResult({ ok: false, error: 'No mixer fields given.' });
+      try {
+        const { id, project } = await loadStoredProject(config, args.project_id);
+        const executed = executeProducerPlan(calls, project, { files: [], audioFiles: {} });
+        let historyId = null;
+        let saved = false;
+        if (executed.actions.length > 0) {
+          historyId = await saveStoredProject(config, id, executed.project, {
+            prompt: `MCP update_mixer: ${args.channelId}`,
+            actions: executed.actions,
+            beforeProject: project,
+          });
+          saved = true;
+        }
+        return toolResult({
+          ok: executed.actions.length > 0,
+          project_id: id,
+          tool: 'update_mixer',
+          saved,
+          ...(historyId ? { historyId } : {}),
+          actions: executed.actions,
+          steps: executed.steps.map((s) => ({ tool: s.tool, status: s.status, summary: s.summary })),
+          summary: executed.steps.map((s) => s.summary).join('\n'),
+          warnings: executed.warnings,
+          project: projectStateView(id, executed.project),
+        });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'control_transport',
+    {
+      title: 'Control transport',
+      description:
+        'Control playback: play | stop | pause. Transport state is session-local to the browser/engine, so this ' +
+        'records the intent on the project and (when a browser is connected over the WebSocket bridge) pushes it live.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        action: z.enum(['play', 'stop', 'pause']),
+      },
+    },
+    async (args) => runDirectProjectTool(config, {
+      project_id: args.project_id,
+      tool: 'control_transport',
+      promptLabel: `MCP control_transport: ${args.action}`,
+      mutate: (project) => {
+        project.transport = project.transport || {};
+        project.transport.playing = args.action === 'play';
+        project.transport.transportCommand = { action: args.action, at: new Date().toISOString() };
+        return {
+          actions: [{ type: 'control_transport', action: args.action }],
+          summary: `Transport: ${args.action}.`,
+        };
+      },
+    }),
+  );
+
+  server.registerTool(
+    'get_project_state',
+    {
+      title: 'Get project state',
+      description:
+        'Full JSON state of a saved project: BPM, meter, key scale, tracks, clips (with MIDI notes), FX, ' +
+        'step-sequencer pattern and velocities.',
+      inputSchema: {
+        project_id: projectIdSchema,
+      },
+    },
+    async (args) => {
+      try {
+        const { id, project } = await loadStoredProject(config, args.project_id);
+        return toolResult({
+          ok: true,
+          project_id: id,
+          tool: 'get_project_state',
+          project: {
+            ...projectStateView(id, project),
+            keyScale: project.keyScale ?? null,
+            seqPattern: project.seqPattern ?? null,
+            seqVelocities: project.seqVelocities ?? null,
+            clips: (project.clips || []).map((clip) => ({
+              id: clip.id,
+              trackId: clip.trackId,
+              name: clip.name,
+              start: clip.start,
+              length: clip.length,
+              offset: clip.offset,
+              kind: clip.kind,
+              sourceBpm: clip.sourceBpm ?? null,
+              fileUrl: clip.fileUrl ?? null,
+              notes: clip.notes || [],
+            })),
+          },
+        });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_project_json',
+    {
+      title: 'Export project JSON',
+      description:
+        'Export a saved project as JSON: returns the full snapshot inline, and when path is given also writes ' +
+        'it to that file (relative to the server data dir) returning the written path.',
+      inputSchema: {
+        project_id: projectIdSchema,
+        path: z.string().max(500).optional(),
+      },
+    },
+    async (args) => {
+      try {
+        const loaded = await loadStoredProject(config, args.project_id);
+        const { serializeProject } = await import('../lib/snapshot.js');
+        const snapshot = serializeProject(loaded.project, { title: loaded.project?.projectName || 'Artraw Project' });
+        let writtenPath = null;
+        if (args.path) {
+          const target = path.isAbsolute(args.path)
+            ? path.resolve(args.path)
+            : path.resolve(config.dataDir, args.path);
+          await fs.mkdir(path.dirname(target), { recursive: true });
+          await fs.writeFile(target, JSON.stringify(snapshot, null, 2), 'utf8');
+          writtenPath = target;
+        }
+        return toolResult({
+          ok: true,
+          project_id: loaded.id,
+          tool: 'export_project_json',
+          ...(writtenPath ? { path: writtenPath } : {}),
+          snapshot,
+        });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   );
 
   return server;
